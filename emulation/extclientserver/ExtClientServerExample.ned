@@ -19,6 +19,7 @@ import inet.node.inet.Router;
 import simu5g.common.binder.Binder;
 import simu5g.common.carrierAggregation.CarrierAggregation;
 import simu5g.corenetwork.bearerConfigurator.BearerConfigurator;
+import simu5g.corenetwork.coreControl.CoreControl;
 import simu5g.nodes.ExtCell;
 import simu5g.nodes.NrUe;
 import simu5g.nodes.gNodeB;
@@ -55,6 +56,9 @@ network ExtClientServerExample
         }
         bearerConfigurator: BearerConfigurator {
             @display("p=73,272;is=s");
+        }
+        coreControl: CoreControl {
+            @display("p=73,372;is=s");
         }
         carrierAggregation: CarrierAggregation {
             @display("p=73,322;is=s");
