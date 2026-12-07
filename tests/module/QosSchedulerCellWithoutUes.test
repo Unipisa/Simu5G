@@ -1,0 +1,127 @@
+%description:
+A base station with the QoS-aware scheduler (QOS_PF) runs with no UE attached, and schedules
+the UE that hands over to it later.
+
+Two gNBs with QOS_PF in both directions, and one UE whose bearer has a QoS profile. The UE
+starts at gnb1 and moves to gnb2, with a downlink and an uplink flow running; it hands over
+on the way. Until then gnb2 serves no UE, so no QoS profile has reached its MAC.
+
+gnb2's scheduler took the lack of profiles for a configuration error and aborted the run at
+its first scheduling period ("QoSAwareScheduler requires DRB QoS profiles but none were
+configured").
+
+The run reaches its time limit. The UE hands over to gnb2 (cell 2) after 4 s, and both flows
+deliver every packet sent: 298 downlink packets of 100 bytes, and 297 uplink ones (the 298th is
+still on its way at the end).
+
+%#--------------------------------------------------------------------------------------------------------------
+%file: TwoCells.ned
+import inet.networklayer.configurator.ipv4.Ipv4NetworkConfigurator;
+import inet.node.ethernet.Eth10G;
+import inet.node.inet.Router;
+import inet.node.inet.StandardHost;
+import simu5g.common.binder.Binder;
+import simu5g.common.carrierAggregation.CarrierAggregation;
+import simu5g.corenetwork.bearerConfigurator.BearerConfigurator;
+import simu5g.corenetwork.coreControl.CoreControl;
+import simu5g.nodes.NrUe;
+import simu5g.nodes.Upf;
+import simu5g.nodes.gNodeB;
+import simu5g.world.radio.LteChannelControl;
+
+network QosSchedulerTwoCellNetwork
+{
+    parameters:
+        **.cellularNic.hasSdap = default(true);
+    submodules:
+        configurator: Ipv4NetworkConfigurator;
+        binder: Binder;
+        coreControl: CoreControl;
+        bearerConfigurator: BearerConfigurator;
+        carrierAggregation: CarrierAggregation;
+        server: StandardHost;
+        router: Router;
+        upf: Upf;
+        gnb1: gNodeB;
+        gnb2: gNodeB;
+        ue: NrUe;
+        channelControl: LteChannelControl;
+    connections:
+        server.pppg++ <--> Eth10G <--> router.pppg++;
+        router.pppg++ <--> Eth10G <--> upf.dnPppg;
+        upf.pppg++ <--> Eth10G <--> gnb1.ppp;
+        upf.pppg++ <--> Eth10G <--> gnb2.ppp;
+        gnb1.x2++ <--> Eth10G <--> gnb2.x2++;
+}
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = QosSchedulerTwoCellNetwork
+sim-time-limit = 6s
+
+# the results the test checks
+*.ue.cellularNic.rrc.nrConnectionControl.**.vector-recording = true
+*.ue.app[1].**.scalar-recording = true
+*.server.app[1].**.scalar-recording = true
+
+# the QoS-aware scheduler in both cells, and a bearer with a QoS profile
+*.gnb*.cellularNic.mac.schedulingDisciplineDl = "QOS_PF"
+*.gnb*.cellularNic.mac.schedulingDisciplineUl = "QOS_PF"
+*.bearerConfigurator.staticDrbs = [{coreNetwork: "5gc", ue: "ue", drbId: 1, isDefault: true, \
+        gbr: true, packetDelayBudget: 100, packetErrorRate: 1e-2, qosPriorityLevel: 2}]
+
+# two cells, X2 between them, and a UE moving from gnb1 to gnb2
+*.gnb1.mobility.initialX = 250m
+*.gnb1.mobility.initialY = 500m
+*.gnb2.mobility.initialX = 750m
+*.gnb2.mobility.initialY = 500m
+*.gnb*.numX2Apps = 1
+*.gnb*.x2App[*].server.localPort = 5000 + ancestorIndex(1)
+*.gnb1.x2App[0].client.connectAddress = "gnb2%x2ppp0"
+*.gnb2.x2App[0].client.connectAddress = "gnb1%x2ppp0"
+**.sctp.nagleEnabled = false
+**.sctp.enableHeartbeats = false
+*.ue.servingNodeId = 0
+*.ue.nrServingNodeId = 1
+**.enableHandover = true
+*.ue.mobility.typename = "LinearMobility"
+*.ue.mobility.initialX = 420m
+*.ue.mobility.initialY = 500m
+*.ue.mobility.initialMovementHeading = 0deg
+*.ue.mobility.speed = 60mps
+
+# a downlink and an uplink flow
+*.server.numApps = 2
+*.ue.numApps = 2
+*.server.app[0].typename = "CbrSender"
+*.server.app[0].destAddress = "ue"
+*.server.app[0].destPort = 1000
+*.ue.app[0].typename = "CbrSender"
+*.ue.app[0].destAddress = "server"
+*.ue.app[0].destPort = 1001
+*.*.app[0].packetSize = 100B
+*.*.app[0].samplingTime = 20ms
+*.*.app[0].startTime = 0.05s
+*.ue.app[1].typename = "CbrReceiver"
+*.ue.app[1].localPort = 1000
+*.server.app[1].typename = "CbrReceiver"
+*.server.app[1].localPort = 1001
+
+include ../../lib/defaults.ini
+
+%#--------------------------------------------------------------------------------------------------------------
+%exitcode: 0
+%#--------------------------------------------------------------------------------------------------------------
+%contains: stdout
+Simulation time limit reached
+%#--------------------------------------------------------------------------------------------------------------
+%contains-regex: results/General-#0.vec
+\t4\.\d+\t2\n
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar QosSchedulerTwoCellNetwork.ue.app[1] cbrReceivedBytes:sum 29800
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar QosSchedulerTwoCellNetwork.server.app[1] cbrReceivedBytes:sum 29700
+%#--------------------------------------------------------------------------------------------------------------
