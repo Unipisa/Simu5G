@@ -10,9 +10,8 @@ gnb2's scheduler took the lack of profiles for a configuration error and aborted
 its first scheduling period ("QoSAwareScheduler requires DRB QoS profiles but none were
 configured").
 
-The run reaches its time limit. The UE hands over to gnb2 (cell 2) after 4 s, and both flows
-deliver every packet sent: 298 downlink packets of 100 bytes, and 297 uplink ones (the 298th is
-still on its way at the end).
+The run reaches its time limit. The UE hands over to gnb2 (cell 2) after 1 s, and both flows
+deliver every packet sent, 298 packets of 100 bytes each.
 
 %#--------------------------------------------------------------------------------------------------------------
 %file: TwoCells.ned
@@ -117,11 +116,11 @@ include ../../lib/defaults.ini
 Simulation time limit reached
 %#--------------------------------------------------------------------------------------------------------------
 %contains-regex: results/General-#0.vec
-\t4\.\d+\t2\n
+\t1\.\d+\t2\n
 %#--------------------------------------------------------------------------------------------------------------
 %contains: results/General-#0.sca
 scalar QosSchedulerTwoCellNetwork.ue.app[1] cbrReceivedBytes:sum 29800
 %#--------------------------------------------------------------------------------------------------------------
 %contains: results/General-#0.sca
-scalar QosSchedulerTwoCellNetwork.server.app[1] cbrReceivedBytes:sum 29700
+scalar QosSchedulerTwoCellNetwork.server.app[1] cbrReceivedBytes:sum 29800
 %#--------------------------------------------------------------------------------------------------------------

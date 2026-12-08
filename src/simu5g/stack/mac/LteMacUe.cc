@@ -682,6 +682,21 @@ void LteMacUe::macPduMake(MacCid cid)
             }
         }
     }
+
+    // The grants take all the data: nothing is left to request resources for, so a
+    // request for data that arrives later does not wait for the end of the response
+    // window of the request that has been served (TS 36.321 / TS 38.321 5.4.4 cancel
+    // the scheduling request and stop its prohibit timer at this point).
+    if (!hasBacklog())
+        raRespTimer_ = 0;
+}
+
+bool LteMacUe::hasBacklog() const
+{
+    for (const auto& [cid, connInfo] : connDescOut_)
+        if (!connInfo.buffer->isEmpty())
+            return true;
+    return false;
 }
 
 LcgScheduler *LteMacUe::createLcgScheduler()
@@ -1074,14 +1089,7 @@ void LteMacUe::checkRAC()
         return;
     }
 
-    bool trigger = false;
-
-    for (const auto& it : connDescOut_) {
-        if (!(it.second.buffer->isEmpty())) {
-            trigger = true;
-            break;
-        }
-    }
+    bool trigger = hasBacklog();
 
     if (!trigger)
         EV << NOW << "UE " << nodeId_ << ", RAC aborted, no data in queues " << endl;
