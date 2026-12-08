@@ -2,35 +2,91 @@
 
 ## v1.9.0 (unreleased)
 
-The most significant change in this release is a network-level radio medium,
-shaped after INET's. Propagation, the per-link channel state, interference
-and the SINR moved from the PHYs' channel models into a `CellularRadioMedium`
-module, and every PHY leg got an INET-style radio (`CellularRadio` with a
-transmitter and a receiver, and the NIC's antenna) that holds its link budget
-and decides its receptions. This is groundwork for running Simu5G on INET's own radio
-medium in a later release, and it changes simulation results: the channel of
-a link is now one realization, evaluated the same way from both of its ends.
+Since version 1.3.1, the overhaul of Simu5G has reworked and extended most of
+the protocol stack above the radio: the control plane, QoS and bearers, PDCP
+and RLC, the PDU sessions and the core network. The radio part only got targeted fixes
+along the way, and an audit of the propagation formulas in 1.7.0. This
+release is the first to take on the radio stack as a whole, and it is a
+substantial one: the test suites alone grew from 43 to 215 tests. It has
+three parts.
 
-On top of the medium, this release makes the deployment a property of the
-link instead of the carrier: an antenna has a position, a link's path loss
-takes the heights of its two antennas and the scenario of its base station,
-and the cells of a site share their large-scale channel state. It also turns
-a number of configurations that used to run with silently wrong results into
-errors, and fixes radio defects that the new tests exposed. Almost every
-configuration's results change, and ini files written for 1.8.x need the
-changes listed under "Configuration changes" below. What the model still does
-not do is listed under "Known limitations".
+**The radio medium.** The radio stack is restructured around a network-level
+radio medium, shaped after INET's, with the same division of responsibilities:
+the medium models signal propagation (path loss, shadowing, fading,
+interference), and each node models its own radio (antenna, receiver noise,
+reception decision). In 1.8.x every node held part of the channel model, and
+their independent decisions about the physical environment, such as whether a
+link has line of sight, did not add up to one consistent view of it. The
+release is transitional in this respect: the physical environment itself has no
+model yet. This is groundwork for running Simu5G on INET's own radio medium,
+with its physical environment model, in a later release.
+
+**A systematic review of the radio stack.** The channel model was reviewed
+against the 3GPP propagation studies it implements (TR 38.901, TR 36.873 and
+TR 36.814), and the PHY and the MAC around it were reviewed with it. Its
+formulas and mechanisms got unit, module and physics tests, with the expected
+values taken from the specifications wherever they give them. The review found
+defects in the released code; this release fixes most of them, and
+configurations that 1.8.x accepted but did not honor now stop with an error
+message. For every fix, its effect on the results of the shipped examples was
+measured. Most of these defects are described one by one in the GitHub issues
+of the v1.9.0 milestone, each saying who is affected, how the results change
+and why the new results are right:
+https://github.com/Unipisa/Simu5G/issues?q=is%3Aissue+milestone%3Av1.9.0
+
+**The Indoor Factory scenario.** The TR 38.901 model gains the Indoor Factory
+(InF) scenario, for private 5G networks in factory halls, in its five
+sub-scenarios, with an example network.
+
+Almost every configuration's results change; "How the medium changes results"
+and "How the fixes change results" below say how. Ini files written for 1.8.x
+need the changes under "Upgrading from 1.8.x". What the model still does not
+do, including the deviations the review found and left open, is listed under
+"Known limitations".
+
+This release, like all releases since v1.3.1, was developed by Andras Varga
+and the OMNeT++ Core Team. Most of the radio medium refactoring was done by
+Attila Torok.
+
+This release requires INET-4.7.0 and OMNeT++ 6.4.0 or 6.5.0 (unchanged from
+v1.8.2).
 
 ### The radio medium
+
+Propagation, the per-link channel state, interference and the SINR moved from
+the PHYs' channel models into a `CellularRadioMedium` module, and every PHY leg
+got an INET-style radio (`CellularRadio` with a transmitter and a receiver, and
+the NIC's antenna) that holds its link budget and decides its receptions. The
+channel of a link is now one realization, kept by the medium and evaluated the
+same way from both of its ends; in 1.8.x every NIC's channel models drew their
+own LOS states and shadowing, so the two ends of a link, the carriers of a
+cell, the two radios of a UE and co-sited cells could each see a different
+channel. A link now also takes the positions of its two antennas and the
+deployment of its base station: an antenna has a position, a link's path loss
+takes the heights of its two antennas and the scenario of its base station, and
+the cells of a site share their large-scale channel state.
+
+The division follows INET: the medium models the propagation of the radio wave
+(path loss, LOS state, shadowing, fading, interference) and computes the SINR
+with the devices' values; the antenna, the receiver noise, the reception
+decision and the stack above belong to the devices. The physical environment
+the wave travels through is not yet a model of its own, which makes this
+release transitional: it is described by node parameters (a base station's
+`scenario`, `buildingHeight`, `streetWidth`, clutter and `site`, a UE's
+`insideBuilding`) and by random draws (the LOS state, an indoor UE's distance
+from the wall), on flat ground. With INET's radio medium, in a later release,
+these move to a physical environment module, which answers such questions as
+whether a link has line of sight, from geometry or from the studies'
+statistics.
 
 - Every network has a `radioMedium: CellularRadioMedium` submodule (exactly
   one, named `radioMedium`), which replaces `channelControl`. The medium keeps
   the registry of the radios and of their transmissions, delivers the base
   stations' beacons, keeps the channel state (the LOS state and the shadowing
-  once per site and UE, for all carriers; the Jakes fading paths once per
-  link and carrier; all shared by both ends), and holds the channel models, one per component carrier and RAT
-  (`radioMedium.channelModel[k]` for LTE, `radioMedium.nrChannelModel[k]` for
-  NR).
+  once per site and UE, for all carriers; the Jakes fading paths once per link
+  and carrier; all shared by both ends), and holds the channel models, one per
+  component carrier and RAT (`radioMedium.channelModel[k]` for LTE,
+  `radioMedium.nrChannelModel[k]` for NR).
 - Every PHY leg has a radio: `cellularNic.radio`, and `cellularNic.nrRadio` for
   a UE's NR leg (a gNB's NR leg is `cellularNic.radio`): a `transmitter` and a
   `receiver` (noise figure, cable loss, the error model, the reception
@@ -42,90 +98,15 @@ not do is listed under "Known limitations".
   default). A radio is where its antenna is.
 - External cells, background cells and background UEs have radios too
   (`CellularPhantomRadio`: an antenna of its own, `radio.antenna`, and a
-  transmitter, no receiver), so
-  every transmitter on the medium has a position and a link budget of its
-  own. `ExtCell` became a compound module (mobility, radio, and the
-  allocation logic as `allocator`); its parameters are unchanged.
+  transmitter, no receiver, as their receptions are not simulated), so every
+  transmitter on the medium has a position and a link budget of its own.
+  `ExtCell` became a compound module (mobility, radio, and the allocation logic
+  as `allocator`); its parameters keep their names, except `numBands`, now
+  `numResourceBlocks`, and it has the deployment parameters of a base station
+  node (`scenario`, `buildingHeight`, `streetWidth`, the Indoor Factory
+  clutter, `site`).
 
-### Configuration changes
-
-A custom network needs `radioMedium: CellularRadioMedium` with
-`radioMedium.numCarriers = carrierAggregation.numComponentCarriers`, and must
-drop `channelControl` (`LteChannelControl` and `ChannelControl` are deleted).
-OMNeT++ ignores ini keys that match no parameter, so a moved key that is not
-updated is ignored and the run uses the default; OMNeT++ 6.5 reports such
-entries as having had no effect, 6.4 does not. Keys written as `**.name` usually
-keep matching; keys with a full path do not. `**.channelModel[*].name` and
-`**.channelModelType` used to reach a gNB's models and now reach only the LTE
-ones: an NR cell's are `radioMedium.nrChannelModel[k]`. The channel model's
-`scenario`, `nodebHeight`, `ueHeight`, `buildingHeight` and `streetWidth`, and
-the UE's `hysteresisFactor`, are still declared and stop the simulation with
-an error when set, so that `**.scenario = ...` in an old ini file is not
-ignored. In the table, `radio`
-stands for `cellularNic.radio`, and for a UE's NR leg `cellularNic.nrRadio`: on
-an NR UE, `cellularNic.radio.*` configures the unused LTE radio and silently
-changes nothing.
-
-| Before | Now |
-|---|---|
-| NIC `channelModelType` / `nrChannelModelType`, `cellularNic.channelModel[k].*` | `radioMedium.channelModelType` / `nrChannelModelType`, `radioMedium.channelModel[k].*` / `radioMedium.nrChannelModel[k].*` (one model per carrier and RAT for the whole network: per-node channel model settings can no longer be expressed) |
-| PHY `channelModelModule` | PHY `componentCarrierModules` (space-separated, primary first; `nrPhy` on an NR leg) |
-| PHY `txDirection`, `txAngle` | `cellularNic.antenna.txDirection`, `cellularNic.antenna.txAngle` |
-| channel model `antennaGainUe`, `antennGainEnB` | `cellularNic.antenna.gain` (UE default 0 dBi, base station 18 dBi) |
-| channel model `nodebHeight`, `ueHeight` | the height of each node's antenna: `cellularNic.antenna.mobility.offsetZ` above the node's position (base station default 25 m, UE 1.5 m; `radio.antenna.mobility.offsetZ` on a background or external cell). Setting the old parameters is an error |
-| channel model `scenario`, `buildingHeight`, `streetWidth` | the base station's radio: `cellularNic.radio.scenario` etc. (`radio.scenario` on a background or external cell), same values; `**.radio.scenario = ...` sets every cell. `buildingHeight` now defaults to what the studies give for the scenario (5 m rural, 10 m suburban, 20 m urban macrocell) instead of 20 m everywhere. Setting the old parameters is an error |
-| UE `hysteresisFactor` (a divisor of the serving cell's beacon SINR) | `hysteresis`, the handover margin in dB (default 3 dB). Setting the old parameter is an error |
-| channel model `ueNoiseFigure`, `bsNoiseFigure` | `radio.receiver.noiseFigure` (UE default 7 dB, base station 5 dB) |
-| channel model `cableLoss` | `radio.receiver.cableLoss` (default 2 dB) |
-| channel model `harqReduction` | `radio.receiver.errorModel.harqReduction` |
-| channel model `insideBuilding` | `radio.insideBuilding`, which counts on a UE's radio |
-| `IdealChannelModel` `per`, `perDl`, `perUl`, `perD2D`, `harqReduction` | the receivers' error model: `**.receiver.errorModel.typename = "ConfiguredRateErrorModel"`, and then `**.perDl` etc. match its parameters. Same names and default values, but a rate is now one per receiver, not per carrier and RAT (see Ideal channel below) |
-| `D2dChannelModel` | `StochasticChannelModel` (D2D links are evaluated by every channel model; `d2dInterference` is now its parameter) |
-| `Tr38901D2dChannelModel` | `Tr38901ChannelModel` |
-| `BackgroundCell.bgChannelModel.*` (`BackgroundCellChannelModel`) | removed; a background cell's links are evaluated by the medium's channel models. `antennaGainUe`: `bgTrafficGenerator.bgUE[*].radio.antenna.gain`. `antennGainEnB`: `bgCell[*].radio.antenna.gain`. `ueNoiseFigure`: `bgUE[*].radio.noiseFigure`. `bsNoiseFigure`: `bgCell[*].radio.noiseFigure`. `cableLoss`: `radio.cableLoss` of the receiving phantom radio. `scenario`, `buildingHeight`, `streetWidth`: `bgCell[*].radio.scenario` etc. The heights: `radio.antenna.mobility.offsetZ` of the cell and of its background UEs. The fading and LOS keys, `shadowing`, `correlationDistance`, `delayRms`, `thermalNoise` and the interference switches: `radioMedium.nrChannelModel[k].*` or `channelModel[k].*`, shared by every link on the carrier and RAT (the switches default to off there). `insideBuilding`, `antennGainMicro`: no successor (a phantom radio is outdoors) |
-| NIC `cellularNic.channelModel[k].componentCarrierModule`, `nrChannelModel[k].componentCarrierModule` | PHY `componentCarrierModules` (the old key is silently ignored and the leg stays on carrier 0) |
-| NIC `numCarriers`, `numNrCarriers` as the number of a node's carriers | PHY `componentCarrierModules` lists them; a leg with the default serves carrier 0 only. `numNrCarriers` and a UE's `numCarriers` are gone. A base station's `numCarriers` stays: it sizes `bgTrafficGenerator[]`, one per carrier, so it must equal its number of carriers |
-| `channelControl.pMax`, `sat`, `alpha`, `carrierFrequency` | `radioMedium.pMax`, `sat`, `alpha`, `carrierFrequency` (the beacons' range) |
-| `channelControl.numChannels` | removed |
-| channel model `cellInfoModule` | PHY `cellInfoModule` |
-| `BackgroundScheduler.channelModelModule` | removed |
-| channel model `antennGainMicro` | removed (nothing read it) |
-| channel model `useTorus`, `CellInfo` `constraintArea*` | removed (the toroidal playground was not implemented) |
-
-**Ideal channel.** `IdealChannelModel` now models only the channel: no
-propagation, a fixed large SINR. Whether a frame is received is decided by
-the receiver against its error model, as with every channel model. With the
-default `BlerCurveErrorModel` an ideal channel loses nothing. This changes
-existing configurations without an error: an ini that sets a rate but not the
-error model's typename runs without loss, because its keys match nothing, and an
-ini with no rate keys goes from 10% loss (`per`'s default) to none. For a
-configured loss rate, set the receivers' error model to
-`ConfiguredRateErrorModel`. A direction's rate is read at the end that receives
-it, so a loss needs the error model there: a base station reads `perUl`, a UE
-`perDl` and `perD2D`. `**.receiver.errorModel.typename` reaches every radio of
-a node, so on a dual-connectivity UE an LTE leg still on a stochastic model is
-decided at the configured rate too.
-
-### What can no longer be configured
-
-- **Channel settings per node.** There is one model per carrier and RAT for the
-  whole network, so the propagation study, the fading, LOS and shadowing
-  settings, the thermal noise and the interference switches are per carrier
-  and RAT. One ideal cell in a stochastic network cannot be expressed. Cells
-  on different carriers can still differ in these settings, though not in the
-  model type, which is one per RAT. (The scenario and the heights are not
-  among them: see "The deployment of a link" below.)
-- **A background cell's own channel.** Its links use the medium's model of its
-  RAT and carrier, with the cell's own scenario and antenna height;
-  `insideBuilding` and `antennGainMicro` have no successor.
-- **Link budget values per carrier.** Antenna gain, noise figure, cable loss and
-  `harqReduction` are per radio, shared by the carriers it serves, and so is a
-  configured error rate. These were per carrier and per node; they are now per
-  node, also on external and background cells.
-- **The building type per UE.** `useBuildingPenetrationHighLossModel` is one
-  value per carrier and RAT, so low-loss and high-loss UEs cannot be mixed.
-
-### The deployment of a link
+#### The deployment of a link
 
 - **Heights.** The path loss formulas take the heights of the link's two
   antennas above the ground (z = 0) instead of one base station height and
@@ -136,45 +117,489 @@ decided at the configured rate too.
   modeled. The distance of a link is now measured between the antennas, so
   it includes the height difference.
 - **Scenario per cell.** `scenario`, `buildingHeight` and `streetWidth` are
-  parameters of the base station's radio, and a link is evaluated in the
-  deployment of its base station end. A macro cell and a small cell on one
-  carrier, or a background cell of another kind than the cells around it,
-  can be modeled. The building height defaults to the studies' value for the
-  scenario: 5 m in a rural, 10 m in a suburban and 20 m in an urban
-  macrocell (it was 20 m in every scenario, so a rural or suburban cell
-  that does not set it changes its path loss). The TR 38.901 rural formulas
-  take the building height and the street width, which they ignored.
-- **Sites.** Cells whose radios give the same `site` name are the sectors of
-  one site: a UE's links to them share one LOS state and one shadowing
-  realization, as TR 38.901 has it, and differ by the antenna patterns only.
-  Without a name every cell is a site of its own. The cells of a site must
-  stand at one position and be in one scenario.
-- **A link between two UEs (D2D)** has no base station. It takes the scenario
-  of the receiving UE's serving cell, the base station height the studies
-  give for that scenario (10 m in an urban microcell, 25 m in an urban
-  macrocell, 35 m in a suburban or rural macrocell, 3 m in an indoor
-  hotspot), and the lower of the two UEs' antenna heights. With the default
-  heights this is what 1.8.x computed.
+  now parameters of the base station node (they were the channel model's), and
+  a link is evaluated in the deployment of its base station end. A macro cell
+  and a small cell on one carrier, or a background cell of another kind than
+  the cells around it, can be modeled. The building height defaults to the
+  studies' value for the scenario: 5 m in a rural, 10 m in a suburban and 20 m
+  in an urban macrocell (it was 20 m in every scenario, so a rural or suburban
+  cell that does not set it changes its path loss). The TR 38.901 rural
+  formulas now take the building height and the street width, which they
+  ignored.
+- **Sites.** Base station nodes that give the same `site` name are the sectors
+  of one site: a UE's links to them now share one LOS state and one shadowing
+  realization, as TR 38.901 has it, where each cell drew its own, and differ
+  by the antenna patterns only. Without a name every cell is a site of its
+  own. The cells of a site must stand at one position and be in one scenario.
+- **A link between two UEs (D2D)** has no base station, but is evaluated with
+  the base station formulas. It takes the scenario of the receiving UE's
+  serving cell, the base station height the studies give for that scenario
+  (10 m in an urban microcell, 25 m in an urban macrocell, 35 m in a suburban
+  or rural macrocell, 3 m in an indoor hotspot), and the lower of the two UEs'
+  antenna heights. 1.8.x took 25 m in every scenario, so with the default
+  heights only the urban macrocell computes as before.
 
-### What is now an error
+#### How the medium changes results
 
-These configurations ran in 1.8.x, with results that did not mean what the
-configuration said. They now stop the simulation with a message.
+The medium changes the results of almost every configuration by itself, in the
+ways below; each is a deliberate change. What the fixes of the review change is
+under "How the fixes change results" and in the issues.
 
-- Component carriers of unequal width in one cell; two component carriers at
-  one frequency, or overlapping in frequency.
+- **One channel per link.** A link's LOS state, shadowing and Jakes fading
+  paths are kept once per link, shared by both ends and every channel model
+  evaluating it, instead of per node or per channel model instance. A
+  downlink CQI is now computed on the same realization the UE then decodes
+  through (in 1.8.x the two shared the shadowing and the fading, but each
+  drew its own LOS state), and the uplink of the same pair of nodes is faded
+  by the same paths.
+- **Large-scale state per site and UE, for all carriers.** The LOS state and
+  the shadowing are the same on every carrier, for both radios of a dual-stack
+  UE and for the cells of one site; only the fast fading is drawn per carrier.
+  A UE on two carriers of one cell used to have two independent shadowing
+  values, which read as frequency diversity: a UE deep in a shadow on one
+  carrier was typically out of it on the other.
+- **Redrawn by displacement.** A link's shadowing is decided again when either
+  end has moved farther than the correlation distance from where it was
+  decided, not by elapsed time and speed; the LOS state, which already
+  followed the UE's displacement, now follows either end's.
+- **A certain loss now takes a random draw,** like every other reception
+  decision; it took none (a certain loss: CQI 0, or an SINR below the BLER
+  curves). Its outcome is the same; the extra draw shifts the random number
+  sequence of the configurations that have such receptions.
+- **When and where a link is evaluated.** A reception is now evaluated where
+  both radios were as its transmission began, with the fading at the
+  transmission's start; positions are now read from the mobility at the
+  instant they are needed; and the Doppler speed is now the mobile end's, from
+  its mobility, where it was estimated from position samples.
+- **Interference.** A reception now sees the interference of the slot just
+  completed and a CQI that of the slot completed last; only transmissions on
+  the reception's bands interfere, each evaluated once, in the order they were
+  created, and with the receiver's channel model.
+- **Indoor UEs.** A UE's distance from the building wall and the random term of
+  its penetration loss are drawn once per radio, not per carrier or per
+  evaluation (so the two radios of an NR UE draw separately); the penetration
+  loss is now always the UE end's, and on a D2D link the receiver's. The UMa
+  environment height h_E (in the breakpoint distance; random only for UEs above
+  13 m and farther than 18 m) is now drawn once per link with its LOS state,
+  not at every evaluation, and not at all where its outcome is certain.
+- **External and background cells.** Their interference now goes through the
+  same computations as any cell's, with the channel model's path loss, the
+  radios' link budget, a LOS state of the interfering link's own, and
+  shadowing as on any other link. A background cell's UEs' CQIs are now
+  computed by the medium's channel model of the cell's RAT, and they take that
+  model's interference switches: `**.downlinkInterference` and
+  `**.uplinkInterference`, off by default, where
+  `BackgroundCellChannelModel`'s were on. So with the defaults a background UE
+  no longer sees the real cells' interference, which raises its SINR (by about
+  8 dB, without fading and shadowing, in the NR tutorial's background cell);
+  set the two switches to restore it. The change from TR 36.814 to TR 38.901
+  for an NR cell moves its path loss by little (0.02 dB at 300 m, NLOS). A
+  background UE's link now has one shadowing realization, used in both
+  directions, and a background UE's uplink is now on the medium whether or not
+  `uplinkInterference` is on.
+- **Ideal channel.** An `IdealChannelModel` without rate keys now loses
+  nothing; it lost 10 % of the first transmissions (`per`'s default, inherited
+  from `LteDummyChannelModel`, which was renamed to `IdealChannelModel` in
+  1.7.0). The ideal channel now only gives a fixed large SINR, and whether a
+  frame is lost is decided by the receiver's error model, so a rate set as
+  before is silently ignored unless the receivers' error model is
+  `ConfiguredRateErrorModel`. (see "Ideal channel" under "Configuration
+  changes")
+- **INET's event structure.** A transmission now ends with an event at the
+  transmitting radio and a reception on a timer of the receiving radio, as in
+  INET; a beacon frame now carries a packet of 24 bits (the size of a master
+  information block). These move event counts, not results.
+
+#### New examples
+
+`simulations/nr/three_sector` and `simulations/lte/three_sector`: a
+three-sector site, the reference macro layout. Three gNBs (eNodeBs) on one
+mast with sectorial antennas 120 degrees apart and one `site` name, an X2
+mesh between them, and UEs circling the mast, each handing over from sector
+to sector. Networks: `ThreeSectorSite_Standalone` and `ThreeSectorSite`.
+
+### The review of the radio stack
+
+The review covered the channel model against the propagation studies it
+implements (path loss, LOS probability, shadowing, building penetration, fast
+fading, correlation distances, the studies' ranges of validity), the PHY around
+it (interference and SINR, the CQI, the reception decision on the BLER curves,
+the beacons and handover), and the MAC where it allocates resources (carrier
+aggregation, band limits, H-ARQ retransmissions).
+
+The tests the review added stay with the code. Unit tests (`tests/unit`) check
+the formulas against the specifications' tables; module tests (`tests/module`)
+run a configuration and check what it does, or that it is rejected with the
+intended message; physics tests (`tests/physics`) grade the statistics of a
+simulation against closed-form expectations. A known deviation is pinned by a
+test of what the model does, next to a test that asserts the specification and
+is expected to fail until the deviation is fixed.
+
+#### How the fixes change results
+
+By what a study simulated, these are the changes to look at; the GitHub issue
+cited with each item has the details and the measured effect.
+
+- **Any stochastic channel: link distances.** Links now run between antennas at
+  25 m and 1.5 m, not between the nodes, so they became a little longer (1.7 dB
+  more path loss at 50 m in a TR 38.901 urban macrocell without line of sight).
+  The formulas already assumed these heights, but took the distance between the
+  nodes, which most networks place at z = 0. (issue #340)
+- **Any stochastic channel: CQI and reception.** The CQI and the reception now
+  read the BLER curves at the exact SINR, where the CQI rounded it to whole dB
+  and the reception truncated it, so the two read the curves at different
+  points; and the top CQIs (11 to 15) keep their error floor, which the lookup
+  used to read as 0 (downlink CQI median -0.8 % in the examples it changes).
+  The H-ARQ error rates move slightly: reading the exact SINR lowers them above
+  20 dB and raises them below 0 dB, while the error floor raises the downlink
+  one above 20 dB a little. (issues #350, #351)
+- **Carriers that do not set their width.** A component carrier now has 25
+  resource blocks by default (5 MHz at 15 kHz); it had 6, the LTE 1.4 MHz
+  channel, which NR does not have. A carrier does not know which RAT uses it,
+  and 25 is the more common of the two widths that LTE and NR both have at
+  15 kHz (the other is 15). A configuration that never set `numBands` (now
+  `numResourceBlocks`) now runs on a carrier about four times as wide;
+  `**.numResourceBlocks = 6` keeps the old width. The default of background and
+  external cells changed the same way, so that they still fit their carrier (a
+  cell wider than its carrier is now an error). (see "Configuration changes")
+- **Handover.** Handovers happen earlier, because the handover condition
+  changed. A UE hands over when another cell's beacon beats the serving cell's
+  by a margin. In 1.8.x the margin was the serving cell's beacon SINR in dB
+  divided by `hysteresisFactor` (10), which does not act as a margin: it depends
+  on the noise floor, shrinks toward the cell edge and is negative below 0 dB;
+  in the examples it came to roughly 3 to 6 dB. It is now a margin in dB,
+  `hysteresis`, 3 dB by default (in `lte/test_handover` `VoIP-DL` a UE hands
+  over at 1.05 s instead of 2.05 s). A beacon is now measured against the noise
+  only, so the decision compares the cells' received signals; it used to count
+  the interference of external and background cells, but not that of real
+  cells. (issues #345, #346)
+- **Carrier aggregation.** A UE is now served on all its carriers in a slot, so
+  a single UE gets up to their summed capacity; in 1.8.x the scheduler gave a
+  UE at most one carrier per slot, so a second carrier added nothing to it. A
+  study that compares one carrier with two changes the most. (issue #341)
+- **External cells at the default `FULL_ALLOC`.** They interfere now; in 1.8.x
+  they added no interference at all, as the code meant to mark all their bands
+  occupied left them all free. In `lte/multicell` `InterferenceTest` they cost
+  the near cell's UEs 9.1 to 14.6 dB of downlink SINR.
+  `**.extCellInterference = false` reproduces 1.8.x. (issue #333)
+- **Background cells and background UEs.** The links of a real cell's
+  background UEs, and the interference of external and background cells at real
+  UEs, are now shadowed, as a background cell's own UEs already were; this
+  widens the spread of the background UEs' SINR (standard deviation 9.9 to
+  11.0 dB in `nr/bgTraffic`); and background UEs of different cells no longer
+  share channel state, which they did because the k-th background UE of every
+  cell had the same node id. (issues #335, #344; see "How the medium changes
+  results")
+- **Sectorial antennas.** The pattern now applies to the uplink too, to the
+  signal and to the interference (it applied to the downlink only, so a sector
+  heard a UE behind it as strongly as one in front of it); the azimuth no
+  longer depends on the antenna heights (it was computed with the 3D distance,
+  so a UE due north of a 25 m mast, 50 m away, was placed 25 degrees off); and
+  the sectors of a site (base stations with the same `site` name) now share the
+  LOS state and the shadowing, which each drew on its own, so which sector
+  serves a UE follows the geometry, not the difference of the draws.
+  (issues #338, #339, #342)
+- **Moving UEs, with shadowing or `dynamicLos`.** The shadowing and the LOS
+  state are redrawn at the study's correlation distance for the scenario (10 m
+  in UMi LOS, 120 m in RMa NLOS, ...) instead of 50 m everywhere, the default
+  of `correlationDistance`, which, when set, still replaces both. (issue #343)
+- **Indoor UEs.** An indoor UE now gets a penetration loss only where the study
+  defines one (an error otherwise; in 1.8.x it got one the study does not
+  define, as in TR 38.901's indoor hotspot, or none at all, under TR 36.814 and
+  outside UMa under TR 36.873), the outdoor-to-indoor shadowing sigma of the
+  studies (7 dB, 8 dB in RMa) instead of the outdoor one (4 or 6 dB in UMa),
+  the LOS probability at the distance outside the building instead of the whole
+  2D distance, and, under TR 38.901's multi-frequency model, an indoor distance
+  that is the smaller of two draws instead of one (mean 8.3 m instead of 12.5 m
+  in UMa and UMi). In the `channelmodel` `Penetration` examples, the fixes of
+  issue #352 alone raised the indoor UE's downlink SINR by 5.5 to 10 dB.
+  (issues #348, #352)
+- **Rural and suburban cells without `buildingHeight`.** The building height
+  now defaults to the studies' value for the scenario, 5 m in a rural and 10 m
+  in a suburban cell; it was 20 m, the urban macrocell's value, in every
+  scenario. The TR 38.901 rural formulas also take the building height and
+  street width now, which they ignored, using 5 m and 20 m. In `channelmodel`
+  `SMa-36814` the UE's SINR went from 8.0 to 15.0 dB. (issue #349)
+- **Uplink interference between cells, with mixed numerologies or bursty uplink
+  traffic.** Interference that was lost is now counted: lower uplink SINR on
+  the slower carriers and after idle gaps. The record of the previous slot's
+  uplink transmissions was advanced at every tick of the fastest carrier, and
+  after an idle gap of two slots a second time within one slot, so on a slower
+  carrier, and in the first slot after a gap, the other cells' transmissions
+  were missing from it. (issue #336)
+- **Uplink scheduling with several UEs, and retransmissions.** One UE's
+  allowed-band restriction (with the default `pilotMode`, a UE asking for a
+  grant by RAC may only get the bands at or above its average CQI) no longer
+  applies to the UEs scheduled after it in the slot, and a retransmission is
+  now booked on the bands it was computed for, on its own carrier and within
+  the bands the UE may use. Most statistics move by 1 % or less; with two
+  carriers, an uplink retransmission on the second one now waits for that
+  carrier's blocks, where it could be booked on another carrier's (in
+  `nr/test_multiCarrier` the uplink delay rises by about 10 ms). (issues #354,
+  #355)
+- **The `rcvdSinr` statistics.** Their means now include the receptions lost
+  for certain (CQI 0, or below the curves), which they left out because the
+  reception decision returned before recording them, so they are lower where
+  such receptions occur, by a lot where there are many (in `lte/x2`
+  `X2-Mesh-balanced`, a UE's mean was 29.7 dB in 1.8.1, that of its receptions
+  3.3 dB); nothing else changes. (issue #334)
+- **Setup-specific, smaller:** a multi-carrier cell interfering with downlink
+  data, which counted as occupying a band if it occupied the band of that index
+  on any of its carriers (issue #337), UEs above 13 m in a TR 36.873 urban
+  macrocell, whose probability of an environment height of 1 m ignored the
+  distance (issue #353).
+- **Configurations that now stop** were accepted by 1.8.x but not honored; see
+  "What is now an error". (issues #347, #356)
+- **Still open:** a comparison of LTE against NR at equal SINR is not
+  meaningful: NR chooses its CQI on the LTE BLER curves, but sizes its
+  transport blocks from the 256QAM MCS table, which favors NR; see "Known
+  limitations".
+
+### The Indoor Factory scenario
+
+The TR 38.901 model now has the Indoor Factory (InF) scenario, for a private 5G
+network in a factory hall, in its five sub-scenarios: `scenario` takes
+`INDOOR_FACTORY_SL`, `_DL`, `_SH`, `_DH` and `_HH` (S or D: sparse or dense
+clutter; L or H: the base station antenna below or above it; HH: both ends
+above it). The base station node describes the hall's clutter with
+`clutterDensity`, `clutterHeight` and `clutterSize` (r, h_c and d_clutter of
+Table 7.2-4), which default by the sub-scenario to the calibration values of
+Table 7.8-7. The scenario has the path loss and the shadowing sigma
+(Table 7.4.1-1), the LOS probability (Table 7.4.2-1) and the correlation
+distances (Table 7.5-6 Part-3, Table 7.6.3.1-2). A link's antennas must be
+where Table 7.2-4 places them relative to the clutter height (checked like the
+other heights; `tolerateHeightViolation` switches it off). An NLOS link in
+InF-HH, which is all LOS, and an indoor UE in an InF cell are errors. What the
+scenario does not have: InF fast fading (the delay spread is one `delayRms` per
+carrier and RAT, no Ricean component, no moving scatterers), the size of the
+hall, and D2D links.
+
+The example network is `simulations/nr/indoor_factory`: a factory hall of
+120 m x 60 m with two gNBs on one carrier and four AGVs driving a track and
+handing over between them, in each of the five Indoor Factory sub-scenarios.
+
+### Other fixes
+
+Most of the radio and MAC fixes of this release are described in a GitHub issue
+of their own; see "How the fixes change results" above. The fixes below have
+none:
+
+- A one-to-many D2D frame now interferes at the D2D transmit power it is sent
+  at, not the cellular one.
+- A RAC request from a UE the cell no longer serves now gets no response; it
+  was granted, and the next RAC scheduling stopped the simulation with a
+  `std::out_of_range` error.
+- A D2D mode switch no longer leaves uplink H-ARQ processes waiting for feedback
+  forever.
+- The 32769th multicast address of a network got the destination id 0, which
+  means "no node"; it is now an error. (part of issue #347)
+- Smaller ones: the Binder's inspector showed the multicast destination id
+  counter as negative. And some that changed no result: LteMaxCi treated the
+  first background UE as a real one; a background UE's allocation map was keyed
+  by the loop index instead of the band; four schedulers erased from the
+  connection set they were iterating; the Binder gave an unknown carrier
+  numerology 0.
+
+### Upgrading from 1.8.x
+
+An ini file or a network written for 1.8.x needs the changes below.
+
+#### Configuration changes
+
+A custom network needs `radioMedium: CellularRadioMedium` with
+`radioMedium.numCarriers = carrierAggregation.numComponentCarriers`, and must
+drop `channelControl` (`LteChannelControl` and `ChannelControl` are deleted).
+
+OMNeT++ ignores ini keys that match no parameter, so a moved key that is not
+updated is ignored and the run uses the default; OMNeT++ 6.5 reports such
+entries as having had no effect, 6.4 does not. Keys written as `**.name`
+usually keep matching; keys with a full path do not. `**.channelModel[*].name`
+and `**.channelModelType` used to reach a gNB's models and now reach only the
+LTE ones: an NR cell's are `radioMedium.nrChannelModel[k]`.
+
+The channel model's `scenario`, `nodebHeight`, `ueHeight`, `buildingHeight`
+and `streetWidth`, and the UE's `hysteresisFactor`, are still declared and
+stop the simulation with an error when set, so that `**.scenario = ...` in an
+old ini file is not ignored.
+
+Below, `radio` stands for `cellularNic.radio`, and for a UE's NR leg
+`cellularNic.nrRadio`: on an NR UE, `cellularNic.radio.*` configures the
+unused LTE radio and silently changes nothing.
+
+**To the radio medium,** one model per carrier and RAT for the whole network:
+per-node channel model settings can no longer be expressed.
+
+- NIC `channelModelType` / `nrChannelModelType` ->
+  `radioMedium.channelModelType` / `nrChannelModelType`.
+- `cellularNic.channelModel[k].*` -> `radioMedium.channelModel[k].*` (LTE) /
+  `radioMedium.nrChannelModel[k].*` (NR).
+- `channelControl.pMax`, `sat`, `alpha`, `carrierFrequency` ->
+  `radioMedium.pMax`, `sat`, `alpha`, `carrierFrequency` (the beacons' range).
+
+**To the PHY.**
+
+- PHY `channelModelModule` -> PHY `componentCarrierModules` (space-separated,
+  primary first; `nrPhy` on an NR leg).
+- NIC `cellularNic.channelModel[k].componentCarrierModule`,
+  `nrChannelModel[k].componentCarrierModule` -> PHY `componentCarrierModules`
+  (the old key is silently ignored and the leg stays on carrier 0).
+- NIC `numCarriers`, `numNrCarriers` as the number of a node's carriers -> PHY
+  `componentCarrierModules` lists them; a leg with the default serves carrier
+  0 only. `numNrCarriers` and a UE's `numCarriers` are gone. A base station's
+  `numCarriers` stays: it sizes `bgTrafficGenerator[]`, one per carrier, so it
+  must equal its number of carriers.
+- channel model `cellInfoModule` -> PHY `cellInfoModule`.
+
+**To the antenna,** `cellularNic.antenna`.
+
+- PHY `txDirection`, `txAngle` -> `cellularNic.antenna.txDirection`,
+  `cellularNic.antenna.txAngle`.
+- channel model `antennaGainUe`, `antennGainEnB` -> `cellularNic.antenna.gain`
+  (UE default 0 dBi, base station 18 dBi).
+- channel model `nodebHeight`, `ueHeight` -> the height of each node's
+  antenna: `cellularNic.antenna.mobility.offsetZ` above the node's position
+  (base station default 25 m, UE 1.5 m; `radio.antenna.mobility.offsetZ` on a
+  background or external cell). Setting the old parameters is an error.
+
+**To the radio's receiver,** `radio.receiver`.
+
+- channel model `ueNoiseFigure`, `bsNoiseFigure` ->
+  `radio.receiver.noiseFigure` (UE default 7 dB, base station 5 dB).
+- channel model `cableLoss` -> `radio.receiver.cableLoss` (default 2 dB).
+- channel model `harqReduction` -> `radio.receiver.errorModel.harqReduction`.
+- `IdealChannelModel` `per`, `perDl`, `perUl`, `perD2D`, `harqReduction` ->
+  the receivers' error model:
+  `**.receiver.errorModel.typename = "ConfiguredRateErrorModel"`, and then
+  `**.perDl` etc. match its parameters. Same names and default values, but a
+  rate is now one per receiver, not per carrier and RAT (see "Ideal channel"
+  below).
+
+**To the node.**
+
+- channel model `scenario`, `buildingHeight`, `streetWidth` -> the base
+  station node: `*.gnb.scenario` etc. (also on `BackgroundCell` and `ExtCell`
+  nodes), same values; `*.gnb*.scenario = ...` sets every gNB. `**.scenario`
+  also reaches the channel models' removed parameter and is an error.
+  `buildingHeight` now defaults to what the studies give for the scenario (5 m
+  rural, 10 m suburban, 20 m urban macrocell) instead of 20 m everywhere.
+  Setting the old parameters is an error.
+- channel model `insideBuilding` -> the UE node's `insideBuilding`
+  (`*.ue[*].insideBuilding`; `**.insideBuilding` still matches). A key with
+  the channel model's full path matches nothing and is ignored.
+
+**Renamed, or with a new meaning or unit.**
+
+- UE `hysteresisFactor` (a divisor of the serving cell's beacon SINR) ->
+  `hysteresis`, the handover margin in dB (default 3 dB). Setting the old
+  parameter is an error.
+- carrier `numBands` (also on background and external cells) ->
+  `numResourceBlocks`, same meaning: the number of resource blocks. Its
+  default is 25 (5 MHz at 15 kHz), was 6. Setting `numBands` is an error.
+- base station node `txPower` (read by nothing) ->
+  `cellularNic.phy.eNodeBTxPower` (`microTxPower` in a micro cell), as before.
+  Setting `txPower` is an error.
+- D2D `conflictGraphThreshold`, a number documented as dBm -> the same value as
+  a path loss in dB, which is what it is compared with: `90dB`. A bare number
+  is an error.
+- channel model `correlationDistance` (50 m) -> no default: the shadowing and
+  the LOS state take the studies' correlation distances for the link's
+  scenario and condition. Set, it replaces both, as before.
+
+**Channel model types.**
+
+- `D2dChannelModel` -> `StochasticChannelModel` (D2D links are evaluated by
+  every channel model; `d2dInterference` is now its parameter).
+
+**Background cells.** `BackgroundCell.bgChannelModel.*`
+(`BackgroundCellChannelModel`) is removed; a background cell's links are
+evaluated by the medium's channel models. Its parameters:
+
+- `antennaGainUe` -> `bgTrafficGenerator.bgUE[*].radio.antenna.gain`.
+- `antennGainEnB` -> `bgCell[*].radio.antenna.gain`.
+- `ueNoiseFigure` -> `bgUE[*].radio.noiseFigure`.
+- `bsNoiseFigure` -> `bgCell[*].radio.noiseFigure`.
+- `cableLoss` -> `radio.cableLoss` of the receiving phantom radio.
+- `scenario`, `buildingHeight`, `streetWidth` -> `bgCell[*].scenario` etc.
+- the heights -> `radio.antenna.mobility.offsetZ` of the cell and of its
+  background UEs.
+- the fading and LOS keys, `shadowing`, `correlationDistance`, `delayRms`,
+  `thermalNoise` and the interference switches ->
+  `radioMedium.nrChannelModel[k].*` or `channelModel[k].*`, shared by every
+  link on the carrier and RAT (`downlinkInterference` and `uplinkInterference`
+  default to off there).
+- `insideBuilding`, `antennGainMicro` -> no successor (a phantom radio is
+  outdoors).
+
+**Removed.**
+
+- `channelControl.numChannels`.
+- `BackgroundScheduler.channelModelModule`.
+- channel model `antennGainMicro` (nothing read it).
+- channel model `useTorus`, `CellInfo` `constraintArea*` (the toroidal
+  playground was not implemented).
+
+**Ideal channel.** `IdealChannelModel` now models only the channel: no
+propagation, a fixed large SINR. Whether a frame is received is decided by
+the receiver against its error model, as with every channel model. With the
+default `BlerCurveErrorModel` an ideal channel loses nothing. This changes
+existing configurations without an error: an ini that sets a rate but not the
+error model's typename runs without loss, because its keys match nothing, and an
+ini with no rate keys goes from 10% loss (`per`'s default) to none. The
+lossless default is a fix: the 10% was inherited from `LteDummyChannelModel`,
+a configurable packet error source, when it was renamed to `IdealChannelModel`
+in 1.7.0, so an "ideal" channel lost 10% of the first transmissions unless
+configured otherwise. For a
+configured loss rate, set the receivers' error model to
+`ConfiguredRateErrorModel`. A direction's rate is read at the end that receives
+it, so a loss needs the error model there: a base station reads `perUl`, a UE
+`perDl` and `perD2D`. `**.receiver.errorModel.typename` reaches every radio of
+a node, so on a dual-connectivity UE an LTE leg still on a stochastic model is
+decided at the configured rate too.
+
+#### What can no longer be configured
+
+- **Channel settings per node.** There is one model per carrier and RAT for the
+  whole network, so the propagation study, the fading, LOS and shadowing
+  settings, the thermal noise and the interference switches are per carrier
+  and RAT. One ideal cell in a stochastic network cannot be expressed. Cells
+  on different carriers can still differ in these settings, though not in the
+  model type, which is one per RAT. (The scenario and the heights are not
+  among them: see "The deployment of a link" above.)
+- **A background cell's own channel.** Its links use the medium's model of its
+  RAT and carrier, with the cell's own scenario and antenna height;
+  `insideBuilding` and `antennGainMicro` have no successor.
+- **Link budget values per carrier.** Antenna gain, noise figure, cable loss and
+  `harqReduction` are per radio, shared by the carriers it serves, and so is a
+  configured error rate. These were per carrier and per node; they are now per
+  node, also on external and background cells.
+- **The building type per UE.** `useBuildingPenetrationHighLossModel` is one
+  value per carrier and RAT, so low-loss and high-loss UEs cannot be mixed.
+
+#### What is now an error
+
+These configurations were accepted by 1.8.x but not honored: they ran with
+results that did not mean what the configuration said, or crashed. They now
+stop the simulation with a message.
+
+- Component carriers of unequal width in one cell (the cell used the width of
+  its lowest-frequency carrier on all of them); two component carriers at one
+  frequency (with different widths or numerologies, the second cell's UE
+  received nothing), or overlapping in frequency (they did not interfere).
 - `useTdd` on a carrier of an LTE cell (it changed nothing).
-- A UE with handover enabled that hears a cell whose primary carrier is not
-  the UE's own primary carrier. A UE measures cells on its primary carrier
-  only (inter-frequency measurements are not modeled), so it silently never
-  handed over to such a cell. A second frequency layer with fixed
-  associations, handover disabled, is still valid.
-- An external or background cell on a carrier the network does not have, or
-  wider than its carrier; fewer background traffic generators on a base
-  station than it has carriers; more X2 clients than the peer has X2 servers.
-- `insideBuilding` on a base station's radio; an indoor UE under a study and
-  scenario that define no building penetration loss, or one the model does
-  not implement.
+- A UE with handover enabled that hears the beacon of its serving cell, or of
+  a cell it could hand over to, on a carrier other than its own primary
+  carrier. A UE measures cells on its primary carrier only (inter-frequency
+  measurements are not modeled), so it silently never handed over to such a
+  cell. A second frequency layer with fixed associations, handover disabled,
+  is still valid.
+- An external or background cell on a carrier the network does not have (it
+  interfered with nobody), or wider than its carrier (it was cut to the
+  carrier's bands); fewer background traffic generators on a base station than
+  it has carriers (a crash).
+- An indoor UE under a study and scenario that define no building
+  penetration loss, or one the model does not implement.
+- A building height or street width of 0 m (the path loss was -inf or
+  infinite, and the SINR NaN), or outside the range the study gives.
 - Antenna heights the formulas cannot take: an antenna at or below 1 m in the
   urban scenarios (the breakpoint distance is not positive there), and
   heights outside what the study gives for the scenario. The second check
@@ -185,177 +610,59 @@ configuration said. They now stop the simulation with a message.
   `tolerateHeightViolation` on the channel model switches the second check
   off. The indoor hotspot examples, whose base station was at 25 m, now have
   it at 3 m.
-- Cells of one site that stand apart or are in different scenarios.
+- Cells of one site that stand apart or are in different scenarios (they share
+  the LOS state and the shadowing, which presumes one place).
 - The removed parameters named under "Configuration changes".
 
-### Statistics
+#### Statistics
 
 - `rcvdSinrDl`, `rcvdSinrUl`, `measuredSinrDl` and `measuredSinrUl` are
   recorded by the UE's `radio.receiver` (`nrRadio.receiver` on an NR leg), in
-  both directions, instead of by the channel model. On a radio that serves
-  more than one carrier, the plain name is the total and each carrier also
-  gets its own, `<name>-<MHz>MHz` (e.g. `rcvdSinrDl-3500MHz`).
-- `rcvdSinrD2D` is recorded by the receiving UE's radio receiver, per UE (and
-  per carrier), and exists only on D2D-capable radios.
+  both directions (the uplink SINR, measured at the base station, is recorded
+  per UE), instead of by the channel model. On a radio that serves more than
+  one carrier, the plain name is the total and each carrier also gets its own,
+  `<name>-<MHz>MHz` (e.g. `rcvdSinrDl-3500MHz`).
+- `rcvdSinrD2D` is now recorded by the receiving UE's radio receiver, per UE
+  (and per carrier), and exists only on D2D-capable radios.
+- A UE's `distance` is the distance between the UE's antenna and its serving
+  base station's, the 3D distance the path loss takes; it was the distance
+  between the two nodes.
 
 Analysis scripts that read these statistics from the channel model's path
 need updating.
-
-### Why results change
-
-The model changes below move the results of almost every configuration.
-Each is a deliberate change; they are listed in user terms.
-
-- **One channel per link.** A link's LOS state, shadowing and Jakes fading
-  paths are kept once per link, shared by both ends and every channel model
-  evaluating it, instead of per node or per channel model instance. A
-  downlink CQI is now computed on the same realization the UE then decodes
-  through, where the two used to draw independently, and the uplink of the
-  same pair of nodes is faded by the same paths.
-- **Large-scale state per site and UE, for all carriers.** The LOS state and
-  the shadowing are the same on every carrier, for both radios of a
-  dual-stack UE and for the cells of one site; only the fast fading is drawn
-  per carrier. A UE on two carriers of one cell used to have two independent
-  shadowing values, which read as frequency diversity.
-- **Distances between antennas.** With the antennas at 25 m and 1.5 m, a
-  link's 3D distance is longer than between nodes on the ground: for example
-  55.2 m instead of 50 m, which is 1.7 dB more path loss in a TR 38.901 urban
-  macrocell without line of sight. This moves every configuration.
-- **Sector patterns in the uplink.** A base station's antenna pattern applies
-  to what it receives as well as to what it sends, also for interference.
-  It applied to the downlink only, so sectored networks change their uplink.
-- **Carrier aggregation.** A UE can be scheduled on every one of its carriers
-  in a slot. It was served on one carrier per slot, so a second carrier added
-  no capacity to a single UE.
-- **Handover margin.** The margin is `hysteresis`, 3 dB by default, instead of
-  the serving cell's beacon SINR in dB divided by `hysteresisFactor`.
-- **A beacon is measured against the noise,** so the handover decision
-  compares the cells' received signals. It used to count the interference of
-  external and background cells, and not that of real cells.
-- **Redrawn by displacement.** A link's LOS state and shadowing are decided
-  again when either end has moved farther than the correlation distance from
-  where they were decided, not by elapsed time and speed.
-- **When and where a link is evaluated.** A reception is evaluated where both
-  radios were as its transmission began, with the fading at the
-  transmission's start; positions are read from the mobility at the instant
-  they are needed; the Doppler speed is the mobile end's, from its mobility.
-- **Interference.** A reception sees the interference of the slot just
-  completed and a CQI that of the slot completed last; only transmissions on
-  the reception's bands interfere, each evaluated once, in the order they
-  were created, and with the receiver's channel model.
-- **Indoor UEs and TR 38.901/36.873 details.** A UE's distance from the
-  building wall and the random term of its penetration loss are drawn once
-  per radio, not per carrier or per evaluation (so the two radios of an NR UE
-  draw separately); the penetration loss is always the UE end's, and on a D2D
-  link the receiver's. The UMa environment height h_E is drawn once per link with
-  its LOS state, and not at all where its outcome is certain.
-- **External and background cells.** Their interference goes through the
-  same computations as any cell's, with the channel model's path loss, the
-  radios' link budget, a LOS state of the interfering link's own, and
-  shadowing as on any other link. A background cell's UEs' CQIs are now computed
-  by the medium's channel model of the cell's RAT, and they take that model's
-  interference switches: `**.downlinkInterference` and `**.uplinkInterference`,
-  off by default, where `BackgroundCellChannelModel`'s were on. So with the
-  defaults a background UE no longer sees the real cells' interference, which
-  raises its SINR (by about 8 dB, without fading and shadowing, in the NR
-  tutorial's background cell); set the two switches to restore it. The change
-  from TR 36.814 to TR 38.901 for an NR cell moves its path loss by little (0.02
-  dB at 300 m, NLOS). A background UE's link has one shadowing realization, used
-  in both directions, and a background UE's uplink is on the medium whether or
-  not `uplinkInterference` is on.
-- **INET's event structure.** A transmission ends with an event at the
-  transmitting radio and a reception on a timer of the receiving radio, as
-  in INET; a beacon frame carries a packet of 24 bits (the size of a master
-  information block). These move event counts, not results.
-
-### Fixes
-
-- A UE that left its cell (handover, or detachment) while an uplink grant was
-  on its way aborted the simulation.
-- With carrier aggregation, a UE was scheduled on one of its carriers per
-  slot, in the downlink and in the uplink; it can now be scheduled on all of
-  them.
-- A sectorial base station antenna's pattern was ignored in the uplink, for
-  the signal and for interference.
-- The direction (azimuth) from a sectorial antenna to a UE depended on the
-  two heights.
-- The handover hysteresis was a tenth of the serving cell's beacon SINR in dB
-  (with the default `hysteresisFactor`), not a margin.
-- A cell whose carriers differ in width used only part of the wider one;
-  this is now an error (see above), as are the other configurations listed
-  under "What is now an error".
-- A background UE on a cell's second carrier was registered on the wrong
-  bands, and a background UE's uplink interfered only with
-  `uplinkInterference` on.
-- Background UEs' and external or background cells' links had no shadowing.
-- The received-SINR statistics left out the receptions that were lost
-  without an error draw (CQI 0, or below the curves), so they read too high.
-- The TR 38.901 rural macrocell formulas ignored the building height and the
-  street width; the building height defaulted to 20 m also in rural and
-  suburban cells, where the studies give 5 m and 10 m.
-- The 2049th NR UE of a network was taken for a background UE, and the
-  32769th multicast address got destination id 0; both are now errors.
-- A beacon interval that is not a multiple of the slot dropped the last
-  slot's transmissions from the interference computation.
-- An `ExtCell` with `bandAllocationType = "FULL_ALLOC"` -- the default --
-  occupies every band in every TTI, as the allocation type says. It occupied
-  none, so it added no interference at all, and every simulation with
-  external cells left at the default allocation changes its results
-  (`RANDOM_ALLOC` and `CONTIGUOUS_ALLOC` cells are unaffected). To reproduce
-  earlier results of a network whose external cells are all `FULL_ALLOC`,
-  switch their contribution off with `**.extCellInterference = false`.
-- A UE hands over only to a cell its serving cell has an X2 link to (it used
-  to crash on one without).
-- A one-to-many D2D frame interferes at the D2D transmit power it is sent at,
-  not the cellular one.
-- Background UEs of different cells have different node ids, so their
-  channel state is no longer mixed up.
-- A background UE's downlink allocation is radiated by its base station's
-  antenna (it was omnidirectional whatever the antenna).
-- A RAC request from a UE the cell no longer serves gets no response.
-- A D2D mode switch no longer leaves uplink H-ARQ processes waiting for feedback
-  forever.
-- Smaller ones: uplink interference was taken from the wrong slot with carriers
-  of different numerologies and after an idle gap; asking for the X2 address of
-  a non-peer returned an empty address; LteMaxCi treated the first background UE
-  as a real one; the Binder's inspector showed the multicast destination id
-  counter as negative; a background UE's allocation map was keyed by the loop
-  index instead of the band.
-
-### New example
-
-- `simulations/nr/three_sector` and `simulations/lte/three_sector`: a
-  three-sector site, the reference macro layout. Three gNBs (eNodeBs) on one
-  mast with sectorial antennas 120 degrees apart and one `site` name, an X2
-  mesh between them, and UEs circling the mast, each handing over from sector
-  to sector. Networks: `ThreeSectorSite_Standalone` and `ThreeSectorSite`.
 
 ### Known limitations
 
 The radio model deviates from the specifications in ways that matter for
 some studies. These are the ones a user should know before trusting a result.
+We will gradually address these limitations in upcoming releases.
 
 - **The receive chain.** The block error of a transmission is computed per
-  resource block and multiplied, so it grows with the allocation: wide
-  allocations are penalized. One set of BLER curves (LTE, 15 CQIs, a fading
-  channel) serves LTE and NR, while the NR MCS table defaults to the 256QAM
-  one, so comparisons of LTE against NR at equal SINR are not meaningful.
-  The thermal noise is one configured value (for 10 MHz), which does not
-  follow the bandwidth or the numerology, and the transmit power is not
-  split over the resource blocks. A CQI describes the channel of the slot it
-  is first used for: it has no measurement delay. Reworking this chain is
-  planned for the next release.
+  resource block, and the blocks' success probabilities are multiplied, so it
+  grows with the allocation: wide allocations are penalized. One set of BLER
+  curves (LTE, 15 CQIs up to 64QAM, a fading channel) serves LTE and NR, while
+  the NR MCS table defaults to the 256QAM one, which gives a CQI a higher rate
+  than the curves were made for, so comparisons of LTE against NR at equal SINR
+  are not meaningful. The thermal noise is one configured value (by default
+  -104.5 dBm, that of the 50 resource blocks of a 10 MHz channel), which does
+  not follow the bandwidth or the numerology, and the transmit power is not
+  split over the resource blocks: where noise dominates, the SINR is too high
+  on wider carriers and too low on narrower ones. A CQI describes the channel
+  of the slot it is first used for: it has no measurement delay. Reworking this
+  chain is planned for a future release.
 - **Fast fading** is drawn independently per resource block, and a link in
   line of sight fades like one that is not (no Rician fading), so
   frequency-selective scheduling gain is overstated and LOS links fade too
   deeply.
-- **The antenna pattern** has a fixed 65 degree beamwidth and no downtilt.
+- **The antenna pattern** has a fixed beamwidth (65 degrees, 70 under TR
+  36.814) and no downtilt.
 - **No uplink power control.** Uplink interference between cells is
   therefore much higher than in a network that has it.
 - **No MIMO,** as before.
-- **One propagation study per carrier and RAT.** An eNB and a gNB of one
-  site share the LOS state and the shadowing drawn by whichever evaluated
-  first, although TR 36.814 and TR 38.901 differ in both.
+- **One propagation study per carrier and RAT.** An eNB and a gNB of one site
+  share the LOS state and the shadowing drawn by whichever of their two channel
+  models evaluated the link first, although TR 36.814 and TR 38.901 differ in
+  both.
 - **A site's sectors are separate base station nodes.** A handover between
   two sectors of a site is modeled as a handover between nodes over X2, and
   the site has one core connection per sector.
@@ -365,6 +672,10 @@ some studies. These are the ones a user should know before trusting a result.
 - **Inter-frequency handover** is not modeled.
 - The users guide's statement that the SINR distribution matches the
   RP-180524 calibration has not been re-checked with the new medium.
+- Smaller deviations from the studies that the review found are tracked in
+  issue #332, among them the shadowing correlation, the redraw of the LOS
+  state, the non-monotonic BLER curves, and TR 38.901's single-frequency
+  penetration loss in multi-carrier runs.
 
 ### For model developers
 
@@ -378,30 +689,156 @@ some studies. These are the ones a user should know before trusting a result.
   the end of the channel a radio is at (`getChannelEndId()`: the UE node, or
   the site), by which the medium keeps the LOS state and the shadowing
   (`ChannelEndsKey`; `getLosMap()` and `getShadowingMap()` take no carrier).
-- The path loss formulas (`PathLossModel` and its three studies) take the
-  deployment of the link with each call (`PathLossModel::Deployment`), and
-  `checkHeights()` rejects heights they cannot take.
+- The path loss formulas (`PathLossModel` and its three studies) now take the
+  deployment of the link with each call (`PathLossModel::Deployment`, with the
+  clutter of an InF cell), and `checkHeights()` rejects heights they cannot
+  take. They also give the link's correlation distances.
+- A base station's deployment and site, and a UE's `insideBuilding`, are now
+  parameters of the node (the deployment and `insideBuilding` were the
+  channel model's; `site` is new); the PHY reads them. A phantom radio joins
+  the medium with `addCellToMedium()` or `addUeToMedium()`.
+- `PhyPisaData::getBler()` now takes the SINR as a double (it took an int),
+  and `PhyPisaData::isBelowCurves()` says where no CQI can carry a block. The
+  scheduler's band limits -1 and -2 are `BandLimit::NO_LIMIT` and
+  `BandLimit::EXCLUDED`.
   `ChannelModelBase::computePathLoss(distance, dbp, los)` became
   `computeUeToUePathLoss(cellId, a, b, los)`.
 - `CellularAntenna` is a compound module with an optional `mobility`
   submodule, as INET's antennas (`AntennaMobility` by default).
 - The receiver's error model is a module interface, `ICellularErrorModel`
   (`BlerCurveErrorModel`, `ConfiguredRateErrorModel`).
-- Deleted: `LteChannelControl`, `ChannelControl`, `D2dChannelModel`, `Tr38901D2dChannelModel`,
-  `ID2dChannelModel`, `BackgroundCellChannelModel`, `getSINR_bgUe()`,
-  `getRSRP(frame)`, `Binder::getPhy()` /
-  `findPhy()`, the Binder's uplink transmission map,
-  `LteMacEnb::getDl(Prev)BandStatus()`, `UserControlInfo::coord` (the
-  sender's position is `AirFrame::startPosition`, stamped by the radio),
-  `TrafficGeneratorBase::getCoord()` / `getSpeed()`,
+- Deleted: `LteChannelControl`, `ChannelControl`, `D2dChannelModel`,
+  `Tr38901D2dChannelModel`, `ID2dChannelModel`, `BackgroundCellChannelModel`,
+  `getSINR_bgUe()`, `getRSRP(frame)`, the Binder's uplink transmission map,
+  `LteMacEnb::getDl(Prev)BandStatus()`, `UserControlInfo::coord` (the sender's
+  position is `AirFrame::startPosition`, stamped by the radio),
+  `TrafficGeneratorBase::getCoord()`,
   `LteAllocationModule::getAllocatedBlocks()`, the Binder's lists of external
-  cells and background schedulers, `IBackgroundTrafficManager::getBsTxPower()` /
-  `getBsCoord()`, and the position and power arguments of `computeCqi()`. A custom
-  generator's `getTxPwr()` override has no effect any more: the power is its
-  radio's.
+  cells and background schedulers, `IBackgroundTrafficManager::getBsTxPower()`
+  / `getBsCoord()`, and the position and power arguments of `computeCqi()`. A
+  custom generator's `getTxPwr()` override has no effect any more: the power
+  is its radio's.
 - A custom channel model, PHY, background generator or network written against
   the previous API needs porting; research forks with their own channel model
   are affected the most.
+
+## v1.8.2 (2026-12-08)
+
+This is a bug fix release. Only one fix changes simulation results: a fix in the
+RAC procedure lowers the uplink delays of UEs, mainly NR ones, with a certain
+traffic pattern. The other fixes are for simulations that aborted or could not
+start: handover between cells that have no X2 link, the QoS-aware scheduler at a
+cell with no UEs, the emulation examples, and several errors that did not name
+their cause.
+
+This release requires INET-4.7.0 and OMNeT++ 6.4.0 or 6.5.0 (unchanged from v1.8.1).
+
+### MAC
+
+- **Uplink data waited for the response window of a request already served
+  (issue #319).** After a RAC request, a UE sent no other one for
+  `raResponseWindow` slots (3 in LTE, 20 in NR), even when the grants that
+  answered the request had already taken all its data. Data that arrived after
+  that waited for the rest of the window. This affected NR UEs whose uplink
+  traffic has gaps between its packets: VoIP, periodic and request-response
+  traffic. For example, an NR UE that sends a 100-byte datagram every 20 ms could
+  request resources only every 22 or 23 slots, so the delay of its datagrams grew
+  from 8 ms to 24 ms, datagram by datagram. The window now ends when the UE has
+  sent all its data, which is where TS 36.321 and TS 38.321 (5.4.4) cancel the
+  pending scheduling request. With data left, the window runs as before. In LTE
+  the window is shorter than the time the response takes, so only a few LTE
+  configurations change.
+
+- **`QOS_PF` at a base station with no UEs (issue #320).** The QoS-aware
+  scheduler aborted the run with "QoSAwareScheduler requires DRB QoS profiles but
+  none were configured" at any base station that had no UE with a QoS-profiled
+  bearer attached at its first scheduling period: a cell with no UEs next to a
+  populated one, or a cell that UEs only hand over to. It now runs. A bearer
+  without a QoS profile is scheduled with the neutral weight, as before, and a
+  `QOS_PF` configuration where no bearer has a QoS profile schedules as plain
+  proportional fair.
+
+- **A UE that left its cell with an uplink grant pending (issue #322).** A
+  simulation with handover, or with a UE that can lose its cell, could abort,
+  depending on timing, with "check_and_cast(): Cannot cast nullptr to type
+  'simu5g::LteMacBase*'" in the UE's MAC. This was seen on the NR leg of a dual
+  connectivity UE whose master cell handed over. The UE now discards its grants
+  when it leaves its cell.
+
+- **`pilotMode = "MIN_CQI"`.** The mode could not be selected: the parameter
+  accepted only the misspelled `"IN_CQI"`, which then failed at initialization
+  with "Unknown Pilot Mode IN_CQI".
+
+### Handover and X2
+
+- **Handover only to a cell the serving cell has an X2 link to.** An attached UE
+  took the cell with the strongest beacon as its handover target, even if the
+  serving cell had no X2 link to it. The handover is carried over X2, so it could
+  not complete, and the simulation aborted later in UDP with "Address contains no
+  value" or "send: unspecified destination address". Networks whose cells are X2
+  chains, such as `nr/mec/multiOperator`, can reach this. Such a cell is now not
+  taken as the target. This is a limitation of the model: a real network would
+  hand over through the core network (S1-based handover in LTE, N2-based in NR),
+  which Simu5G does not model.
+
+- **Clear errors for X2 misconfigurations.** Sending to a base station that is no
+  X2 peer of the sender, for example a dual connectivity master with no X2 link
+  to its secondary, is now an error that names the two base stations. More X2
+  clients connecting to a base station than it has X2 apps (`numX2Apps`) is an
+  error too; it aborted with a failed assertion in `std::list`.
+
+- **Handover with serialized packets (issue #318).** A simulation that
+  serializes its packets (emulation, computed checksums, PCAP recording) aborted
+  at the first datagram a base station forwarded to the target of a handover,
+  because `X2HandoverDataMsg` had no serializer. `X2DualConnectivityDataMsg`
+  still has none.
+
+### Core network and MEC
+
+- **Undeliverable GTP-U packets (issue #292).** When a GTP-U packet could not be
+  delivered, for example because the routes of the core network did not lead to
+  the tunnel peer, the simulation aborted with "check_and_cast(): Cannot cast
+  (inet::Indication*) ERROR to type 'inet::Packet*'". The run still stops, but
+  the message now says that the packet did not reach its tunnel peer, and gives
+  the ICMP type and code.
+
+- **`MultiUeMecApp` (issue #296).** A MEC app derived from `MultiUeMecApp` stopped
+  at initialization with an unknown parameter error for `vimModule`. The NED type
+  now extends `MecAppBase`, like the other MEC apps.
+
+- **More than 2048 NR UEs.** NR UEs get the node ids 2049, 2050, ... and the ids
+  of background UEs start at 4097. The 2049th NR UE of a network was silently
+  treated as a background UE by the channel model and by the `MAXCI` scheduler.
+  Such an id is now an error.
+
+### Examples
+
+- **The emulation examples start again.** None of the six networks under
+  `emulation/` had the `coreControl` module that the base stations need since
+  v1.8.0, so each stopped during initialization with "Module not found on path
+  'coreControl'".
+
+- **`emulation/mec/extUeAppMecApp`** ran on a carrier with 6 resource blocks
+  instead of the 10 its ini file asks for, because of misspelled parameter names.
+
+- **`lte/cars` and `nr/cars`** ran without the dynamic cell association they ask
+  for. Their ini files set `dynamicCellAssociation` on the PHY, where an earlier
+  release had it; the parameter is in `rrc.connectionControl` and
+  `rrc.nrConnectionControl`.
+
+- **Documentation.** The NR tutorial and the NR standalone showcase pages show
+  their network again.
+
+### Validation
+
+The fixes come with new module tests: `PeriodicUlRequest_OneGrant`,
+`PeriodicUlRequest_TwoGrants`, `QosSchedulerCellWithoutUes`,
+`GtpTunnelRejected_PeerPortMismatch`, `NodeIdRejected_BackgroundUeRange` and
+`X2Rejected_MoreClientsThanServers`, and the unit tests `BinderX2PeerAddress`
+and `X2HandoverDataMsgSerializer`.
+
+Bugs fixed in this release: https://github.com/Unipisa/Simu5G/issues?q=is%3Aissue+milestone%3Av1.8.2
+
 
 ## v1.8.1 (2026-11-10)
 
@@ -1042,7 +1479,7 @@ profiles reach the uplink scheduler at all. On the channel model, the 3GPP
 propagation formulas were audited against the reports, fixed, covered with unit
 tests, and factored into a class family with RAT-neutral names. Changes were
 validated using fingerprint, statistical and unit tests (details at the end of
-this entry).This release, like all releases since v1.3.1, was developed by
+this entry). This release, like all releases since v1.3.1, was developed by
 Andras Varga and the OMNeT++ core team.
 
 Tested with INET-4.5.4 and OMNeT++ 6.3, compatible with INET-4.6.0 and
