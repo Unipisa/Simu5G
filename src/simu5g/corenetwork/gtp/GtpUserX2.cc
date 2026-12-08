@@ -57,6 +57,8 @@ void GtpUserX2::handleMessage(cMessage *msg)
     }
     else if (msg->arrivedOn("socketIn")) {
         EV << "GtpUserX2::handleMessage - message from UDP layer" << endl;
+        if (msg->getKind() == UDP_I_ERROR)
+            throwTunnelPeerNotReached(check_and_cast<Indication *>(msg));
         auto pkt = check_and_cast<Packet *>(msg);
         handleFromUdp(pkt);
     }
