@@ -1,0 +1,40 @@
+%description:
+A GTP-U packet that does not reach its tunnel peer is an error with a message that says so
+(GitHub issue #292). Here the gNB's GTP-U port differs from the port the UPF sends to, so
+the gNB answers the first downlink G-PDU with an ICMP port unreachable error. UDP hands it
+to the UPF's GtpUser as an error indication, which was taken for a packet: the run aborted
+with "check_and_cast(): Cannot cast (inet::Indication*) ERROR to type 'inet::Packet*'".
+A core network with wrong routes reaches the same point with a destination unreachable
+error.
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = simu5g.test.moduletest.lib.NrSessionTestNetwork
+
+# the gNB listens on another port than the one the UPF tunnels to
+*.gnb.**.gtpUser.localPort = 2152
+
+# a downlink flow
+*.server.numApps = 1
+*.server.app[0].typename = "CbrSender"
+*.server.app[0].destAddress = "ue[0]"
+*.server.app[0].destPort = 1000
+*.server.app[0].packetSize = 100B
+*.server.app[0].samplingTime = 20ms
+*.server.app[0].startTime = 0.05s
+*.ue[0].numApps = 1
+*.ue[0].app[0].typename = "CbrReceiver"
+*.ue[0].app[0].localPort = 1000
+
+include ../../lib/defaults.ini
+
+%#--------------------------------------------------------------------------------------------------------------
+%exitcode: 1
+%#--------------------------------------------------------------------------------------------------------------
+%contains: stderr
+A GTP-U packet sent by this module did not reach its tunnel peer
+%#--------------------------------------------------------------------------------------------------------------
+%contains: stderr
+in module (simu5g::GtpUser) NrSessionTestNetwork.upf.
+%#--------------------------------------------------------------------------------------------------------------

@@ -1,0 +1,75 @@
+%description:
+
+The serializer of X2HandoverDataMsg, the header of a datagram that a base station
+forwards to the target of a handover. Emulation and PCAP recording go through
+it; without one, a handover between two base stations aborted such a run
+(GitHub issue #318).
+
+The message is serialized as LteX2MsgSerializer writes every X2 message: the
+type (1 octet), the source and the destination base station (4 octets each),
+and the number of information elements (2 octets), which a handover data
+message has none of. It must serialize to exactly its length of 11 octets, and
+read back as an X2HandoverDataMsg with the same type, source and destination.
+The QoS flow the message carries next to the datagram is not part of its
+length and is not on the wire, so the test leaves it unset.
+
+%includes:
+#include <inet/common/MemoryInputStream.h>
+#include <inet/common/MemoryOutputStream.h>
+#include "simu5g/stack/handoverX2Forwarder/X2HandoverDataMsg.h"
+#include "SchedulerTestUtil.h"
+
+%global:
+using namespace simu5g;
+using namespace simu5g::unittest;
+using namespace inet;
+
+%activity:
+Checker checker;
+
+auto sent = makeShared<X2HandoverDataMsg>();
+sent->setSourceId(MacNodeId(3));
+sent->setDestinationId(MacNodeId(7));
+sent->markImmutable();
+
+std::vector<uint8_t> bytes;
+std::string error;
+try {
+    MemoryOutputStream stream;
+    Chunk::serialize(stream, sent);
+    stream.copyData(bytes);
+}
+catch (cRuntimeError& e) {
+    error = e.what();
+}
+checker.check("serializes to its length of 11 octets", error.empty() && bytes.size() == 11,
+        error.empty() ? "actual=" + std::to_string(bytes.size()) : "error: " + error);
+checker.check("starts with its type, then the source and the destination",
+        bytes == std::vector<uint8_t>({X2_HANDOVER_DATA_MSG, 0, 0, 0, 3, 0, 0, 0, 7, 0, 0}));
+
+Ptr<const X2HandoverDataMsg> received;
+B receivedLength = B(0);
+if (error.empty()) {
+    try {
+        MemoryInputStream stream(bytes);
+        auto chunk = Chunk::deserialize(stream, typeid(X2HandoverDataMsg));
+        if (chunk->isIncorrect() || chunk->isIncomplete() || chunk->isImproperlyRepresented())
+            error = "read back as incorrect, incomplete or improperly represented";
+        receivedLength = B(chunk->getChunkLength());
+        received = dynamicPtrCast<const X2HandoverDataMsg>(chunk);
+    }
+    catch (cRuntimeError& e) {
+        error = e.what();
+    }
+}
+checker.check("reads back as an X2HandoverDataMsg", error.empty() && received != nullptr, error.empty() ? "" : "error: " + error);
+checker.check("reads back with its type, source and destination",
+        received != nullptr && received->getType() == X2_HANDOVER_DATA_MSG && received->getSourceId() == MacNodeId(3) && received->getDestinationId() == MacNodeId(7));
+checker.check("reads back as long as it was sent", receivedLength == B(11), "actual=" + std::to_string(receivedLength.get()));
+checker.summary();
+
+%contains: stdout
+modelchecks=5 modelfailures=0
+
+%not-contains: stdout
+FAILED
