@@ -1,5 +1,123 @@
 # What's New in Simu5G
 
+## v1.8.2 (2026-12-08)
+
+This is a bug fix release. Only one fix changes simulation results: a fix in the
+RAC procedure lowers the uplink delays of UEs, mainly NR ones, with a certain
+traffic pattern. The other fixes are for simulations that aborted or could not
+start: handover between cells that have no X2 link, the QoS-aware scheduler at a
+cell with no UEs, the emulation examples, and several errors that did not name
+their cause.
+
+This release requires INET-4.7.0 and OMNeT++ 6.4.0 or 6.5.0 (unchanged from v1.8.1).
+
+### MAC
+
+- **Uplink data waited for the response window of a request already served
+  (issue #319).** After a RAC request, a UE sent no other one for
+  `raResponseWindow` slots (3 in LTE, 20 in NR), even when the grants that
+  answered the request had already taken all its data. Data that arrived after
+  that waited for the rest of the window. This affected NR UEs whose uplink
+  traffic has gaps between its packets: VoIP, periodic and request-response
+  traffic. For example, an NR UE that sends a 100-byte datagram every 20 ms could
+  request resources only every 22 or 23 slots, so the delay of its datagrams grew
+  from 8 ms to 24 ms, datagram by datagram. The window now ends when the UE has
+  sent all its data, which is where TS 36.321 and TS 38.321 (5.4.4) cancel the
+  pending scheduling request. With data left, the window runs as before. In LTE
+  the window is shorter than the time the response takes, so only a few LTE
+  configurations change.
+
+- **`QOS_PF` at a base station with no UEs (issue #320).** The QoS-aware
+  scheduler aborted the run with "QoSAwareScheduler requires DRB QoS profiles but
+  none were configured" at any base station that had no UE with a QoS-profiled
+  bearer attached at its first scheduling period: a cell with no UEs next to a
+  populated one, or a cell that UEs only hand over to. It now runs. A bearer
+  without a QoS profile is scheduled with the neutral weight, as before, and a
+  `QOS_PF` configuration where no bearer has a QoS profile schedules as plain
+  proportional fair.
+
+- **A UE that left its cell with an uplink grant pending.** A simulation with
+  handover, or with a UE that can lose its cell, could abort, depending on
+  timing, with "check_and_cast(): Cannot cast nullptr to type
+  'simu5g::LteMacBase*'" in the UE's MAC. This was seen on the NR leg of a dual
+  connectivity UE whose master cell handed over. The UE now discards its grants
+  when it leaves its cell.
+
+- **`pilotMode = "MIN_CQI"`.** The mode could not be selected: the parameter
+  accepted only the misspelled `"IN_CQI"`, which then failed at initialization
+  with "Unknown Pilot Mode IN_CQI".
+
+### Handover and X2
+
+- **Handover only to a cell the serving cell has an X2 link to.** An attached UE
+  took the cell with the strongest beacon as its handover target, even if the
+  serving cell had no X2 link to it. The handover is carried over X2, so it could
+  not complete, and the simulation aborted later in UDP with "Address contains no
+  value" or "send: unspecified destination address". Networks whose cells are X2
+  chains, such as `nr/mec/multiOperator`, can reach this. Such a cell is now not
+  taken as the target. This is a limitation of the model: a real network would
+  hand over through the core network (S1-based handover in LTE, N2-based in NR),
+  which Simu5G does not model.
+
+- **Clear errors for X2 misconfigurations.** Sending to a base station that is no
+  X2 peer of the sender, for example a dual connectivity master with no X2 link
+  to its secondary, is now an error that names the two base stations. More X2
+  clients connecting to a base station than it has X2 apps (`numX2Apps`) is an
+  error too; it aborted with a failed assertion in `std::list`.
+
+- **Handover with serialized packets (issue #318).** A simulation that
+  serializes its packets (emulation, computed checksums, PCAP recording) aborted
+  at the first datagram a base station forwarded to the target of a handover,
+  because `X2HandoverDataMsg` had no serializer. `X2DualConnectivityDataMsg`
+  still has none.
+
+### Core network and MEC
+
+- **Undeliverable GTP-U packets (issue #292).** When a GTP-U packet could not be
+  delivered, for example because the routes of the core network did not lead to
+  the tunnel peer, the simulation aborted with "check_and_cast(): Cannot cast
+  (inet::Indication*) ERROR to type 'inet::Packet*'". The run still stops, but
+  the message now says that the packet did not reach its tunnel peer, and gives
+  the ICMP type and code.
+
+- **`MultiUeMecApp` (issue #296).** A MEC app derived from `MultiUeMecApp` stopped
+  at initialization with an unknown parameter error for `vimModule`. The NED type
+  now extends `MecAppBase`, like the other MEC apps.
+
+- **More than 2048 NR UEs.** NR UEs get the node ids 2049, 2050, ... and the ids
+  of background UEs start at 4097. The 2049th NR UE of a network was silently
+  treated as a background UE by the channel model and by the `MAXCI` scheduler.
+  Such an id is now an error.
+
+### Examples
+
+- **The emulation examples start again.** None of the six networks under
+  `emulation/` had the `coreControl` module that the base stations need since
+  v1.8.0, so each stopped during initialization with "Module not found on path
+  'coreControl'".
+
+- **`emulation/mec/extUeAppMecApp`** ran on a carrier with 6 resource blocks
+  instead of the 10 its ini file asks for, because of misspelled parameter names.
+
+- **`lte/cars` and `nr/cars`** ran without the dynamic cell association they ask
+  for. Their ini files set `dynamicCellAssociation` on the PHY, where an earlier
+  release had it; the parameter is in `rrc.connectionControl` and
+  `rrc.nrConnectionControl`.
+
+- **Documentation.** The NR tutorial and the NR standalone showcase pages show
+  their network again.
+
+### Validation
+
+The fixes come with new module tests: `PeriodicUlRequest_OneGrant`,
+`PeriodicUlRequest_TwoGrants`, `QosSchedulerCellWithoutUes`,
+`GtpTunnelRejected_PeerPortMismatch`, `NodeIdRejected_BackgroundUeRange` and
+`X2Rejected_MoreClientsThanServers`, and the unit tests `BinderX2PeerAddress`
+and `X2HandoverDataMsgSerializer`.
+
+Bugs fixed in this release: https://github.com/Unipisa/Simu5G/issues?q=is%3Aissue+milestone%3Av1.8.2
+
+
 ## v1.8.1 (2026-11-10)
 
 A bug fix release. Most of the fixes change simulation results, above all in
