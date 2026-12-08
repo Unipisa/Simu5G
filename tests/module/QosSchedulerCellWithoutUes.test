@@ -11,8 +11,7 @@ its first scheduling period ("QoSAwareScheduler requires DRB QoS profiles but no
 configured").
 
 The run reaches its time limit. The UE hands over to gnb2 (cell 2) after 2 s, and both flows
-deliver every packet sent: 198 downlink packets of 100 bytes, and 197 uplink ones (the 198th is
-still on its way at the end).
+deliver every packet sent, 198 packets of 100 bytes each.
 
 %#--------------------------------------------------------------------------------------------------------------
 %file: TwoCells.ned
@@ -124,5 +123,5 @@ Simulation time limit reached
 scalar QosSchedulerTwoCellNetwork.ue.app[1] cbrReceivedBytes:sum 19800
 %#--------------------------------------------------------------------------------------------------------------
 %contains: results/General-#0.sca
-scalar QosSchedulerTwoCellNetwork.server.app[1] cbrReceivedBytes:sum 19700
+scalar QosSchedulerTwoCellNetwork.server.app[1] cbrReceivedBytes:sum 19800
 %#--------------------------------------------------------------------------------------------------------------

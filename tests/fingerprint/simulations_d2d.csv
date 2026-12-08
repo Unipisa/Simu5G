@@ -6,8 +6,8 @@
 /simulations/lte/d2d_multihop/,          -f omnetpp.ini -c MultihopD2D-rangeCheck -r 0 --warmup-period=0s, 1.5s,         a4e1-362a/tplx;791b-f4cd/tilx;55cc-d8bb/~tNl;7787-0ae7/sz, PASS, radio nofading
 /simulations/lte/d2d_multihop/,          -f omnetpp.ini -c MultihopD2D-rangeCheckTrickle -r 0 --warmup-period=0s, 1.5s,         3822-e954/tplx;31a8-a86f/tilx;deaf-c4ed/~tNl;08a3-bc6b/sz, PASS, radio nofading
 /simulations/lte/d2d_multihop/,          -f omnetpp.ini -c MultihopD2D-Trickle -r 0 --warmup-period=0s, 1.5s,         57d6-241c/tplx;9fd1-56dd/tilx;601e-7ded/~tNl;8b01-20ce/sz, PASS, radio
-/simulations/lte/d2d/,                   -f omnetpp.ini -c MultiplePairs-TCP-D2D -r 0,           5s,         37fe-85a3/tplx;595e-e1e9/tilx;b91d-5438/~tNl;25a9-1032/sz, PASS, radio
-/simulations/lte/d2d/,                   -f omnetpp.ini -c MultiplePairs-TCP-D2D-wReuse -r 0,    5s,         ff13-84ad/tplx;dd04-0553/tilx;5f50-5632/~tNl;807c-2ec1/sz, PASS, radio
+/simulations/lte/d2d/,                   -f omnetpp.ini -c MultiplePairs-TCP-D2D -r 0,           5s,         094a-242e/tplx;e6bb-fe68/tilx;0dd6-ce39/~tNl;d506-8620/sz, PASS, radio
+/simulations/lte/d2d/,                   -f omnetpp.ini -c MultiplePairs-TCP-D2D-wReuse -r 0,    5s,         1813-683c/tplx;4d7b-fa92/tilx;e0aa-29b3/~tNl;afdf-f409/sz, PASS, radio
 /simulations/lte/d2d/,                   -f omnetpp.ini -c MultiplePairs-TCP-Infra -r 0,         5s,         bfdf-ede3/tplx;4a79-52fa/tilx;0f88-6872/~tNl;4b44-908f/sz, PASS, radio
 /simulations/lte/d2d/,                   -f omnetpp.ini -c MultiplePairs-UDP-D2D -r 0,           5s,         d608-d6ab/tplx;d5a5-7b6a/tilx;ca5f-ef3a/~tNl;c1dc-9404/sz, PASS, radio
 /simulations/lte/d2d/,                   -f omnetpp.ini -c OneToMany-UDP-D2D -r 0,              5s,         3e09-0686/tplx;59bd-5c73/tilx;dd12-200d/~tNl;8128-10c3/sz, PASS, radio
@@ -24,20 +24,20 @@
 /simulations/lte/test_handover/,         -f omnetpp.ini -c FileTransfer-D2D -r 0,               15s,         d1de-f76a/tplx;1370-7c4f/tilx;d90f-30e8/~tNl;d445-f02f/sz, PASS, radio nofading
 /simulations/lte/test_handover/,         -f omnetpp.ini -c VoIP-D2D -r 0,                       15s,         2d34-8690/tplx;03a0-082e/tilx;e8cf-151c/~tNl;a694-9f0a/sz, PASS, radio nofading
 /simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs -r 0,                   5s,         9125-0bea/tplx;d5b5-51c1/tilx;c078-9cac/~tNl;ae23-a982/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-TCP-D2D -r 0,           5s,         3826-26e4/tplx;ae52-baea/tilx;825a-0d87/~tNl;f470-0063/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-TCP-D2D-wReuse -r 0,    5s,         b981-72c1/tplx;704e-4cc3/tilx;5958-2afa/~tNl;b681-6106/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-TCP-Infra -r 0,         5s,         76a5-2ef6/tplx;3a35-5ab9/tilx;ce80-941b/~tNl;db85-5526/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-UDP-D2D -r 0,           5s,         40b6-da41/tplx;53ab-16ca/tilx;0335-85e5/~tNl;2f98-6082/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-UDP-D2D-wReuse -r 0,    5s,         1d8f-014f/tplx;50ff-3429/tilx;745e-29a2/~tNl;4484-8fe2/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-UDP-Infra -r 0,         5s,         95c2-1a43/tplx;5dca-58d0/tilx;45f9-6903/~tNl;72b1-0ef8/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-TCP-D2D -r 0,           5s,         ff9f-911f/tplx;b4f7-5763/tilx;b855-839d/~tNl;a606-5780/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-TCP-D2D-wReuse -r 0,    5s,         3001-aee2/tplx;0e7d-3937/tilx;7790-9895/~tNl;c7c3-a582/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-TCP-Infra -r 0,         5s,         b5e9-9d9e/tplx;0c83-30f1/tilx;33f4-896b/~tNl;9a2d-f96d/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-UDP-D2D -r 0,           5s,         7c5a-4012/tplx;0e69-b292/tilx;c237-00f6/~tNl;c9cb-7bad/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-UDP-D2D-wReuse -r 0,    5s,         75ba-3994/tplx;23f9-33e2/tilx;6095-4e06/~tNl;277d-084c/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c MultiplePairs-UDP-Infra -r 0,         5s,         a48b-310b/tplx;535e-4cbe/tilx;b83b-832b/~tNl;286e-ab02/sz, PASS, radio
 /simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair -r 0,                      5s,         7bc5-04dc/tplx;704e-f68b/tilx;ab0b-1092/~tNl;b8f7-41f4/sz, PASS, radio
 /simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-modeSwitching -r 0,       20s,         52dc-1cd3/tplx;8464-cc94/tilx;927d-88a1/~tNl;d0ee-9adc/sz, PASS, radio nofading
-/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-modeSwitching-TCP -r 0,   20s,         a9d0-3cc1/tplx;c7e5-c429/tilx;c2b9-dae0/~tNl;deff-623f/sz, PASS, radio nofading
-/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-modeSwitching-UDP -r 0,   20s,         9053-9306/tplx;1a9c-7f4c/tilx;d253-153d/~tNl;25dc-a772/sz, PASS, radio nofading
-/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-TCP-D2D -r 0,              5s,         c8e1-34af/tplx;e8cb-6634/tilx;6680-952a/~tNl;aa93-385f/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-TCP-Infra -r 0,            5s,         3f5f-43ee/tplx;98ec-2813/tilx;a733-17c4/~tNl;53b7-0528/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-UDP-D2D -r 0,              5s,         d3a7-c0a1/tplx;bceb-d661/tilx;6926-f3c4/~tNl;9a8f-11e7/sz, PASS, radio
-/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-UDP-Infra -r 0,            5s,         00fd-c13f/tplx;4c02-59c3/tilx;4548-0c04/~tNl;1156-8b65/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-modeSwitching-TCP -r 0,   20s,         ba49-3edc/tplx;d490-86e5/tilx;fbea-5e19/~tNl;11a9-9dbe/sz, PASS, radio nofading
+/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-modeSwitching-UDP -r 0,   20s,         ef51-efb0/tplx;e455-d567/tilx;370d-fcdc/~tNl;2a65-6e82/sz, PASS, radio nofading
+/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-TCP-D2D -r 0,              5s,         4169-0126/tplx;2c30-7faa/tilx;0d96-a47e/~tNl;81c3-9c77/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-TCP-Infra -r 0,            5s,         83a6-7f9a/tplx;ae34-ef33/tilx;f59d-7dd4/~tNl;c5c9-58b4/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-UDP-D2D -r 0,              5s,         bd4f-5f93/tplx;dd16-a7e9/tilx;d68e-6ba5/~tNl;8f6c-a094/sz, PASS, radio
+/simulations/nr/d2d/,                    -f omnetpp.ini -c SinglePair-UDP-Infra -r 0,            5s,         a5f5-be7d/tplx;7204-9bb2/tilx;b912-246c/~tNl;bffc-1efb/sz, PASS, radio
 /simulations/nr/dualConnectivity_multicell/, -f omnetpp.ini -c DoubleConnection-CBR-DL -r 0 --warmup-period=0s, 40s,         df00-9344/tplx;8fd4-402a/tilx;ac83-2ded/~tNl;b762-1f93/sz, PASS, radio nofading interference multicarrier
 /simulations/nr/dualConnectivity_multicell/, -f omnetpp.ini -c DoubleConnection-CBR-UL -r 0 --warmup-period=0s, 40s,         8e30-ec57/tplx;748f-b47a/tilx;91f2-a792/~tNl;19b2-d647/sz, PASS, radio nofading interference multicarrier
 /simulations/nr/dualConnectivity_multicell/, -f omnetpp.ini -c SingleConnection-CBR-DL -r 0 --warmup-period=0s, 40s,         9dcf-9ea4/tplx;a783-5d0c/tilx;70c9-5047/~tNl;50f5-b3ec/sz, PASS, radio nofading interference multicarrier
@@ -46,44 +46,44 @@
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-MasterOnly-DL -r 0,          5s,         98fd-466c/tplx;c31a-b710/tilx;590a-bcda/~tNl;fa95-9a76/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-MasterOnly-UL -r 0,          5s,         cc91-854e/tplx;9848-47b5/tilx;527c-53ef/~tNl;88f7-3731/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-MasterPlusSecondary-DL -r 0, 5s,         8f9c-8246/tplx;0d73-d5da/tilx;397c-9a3d/~tNl;9548-5eff/sz, PASS, radio
-/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-MasterPlusSecondary-UL -r 0, 5s,         c6f0-1eb4/tplx;5df6-25c0/tilx;fb6e-bc6b/~tNl;c77a-10e8/sz, PASS, radio
+/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-MasterPlusSecondary-UL -r 0, 5s,         0654-6fde/tplx;947c-20d0/tilx;2a7c-a645/~tNl;47f1-a9d5/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SecondaryOnly-DL -r 0,       5s,         f47a-2458/tplx;8d1f-a80e/tilx;904f-6c34/~tNl;3518-e11c/sz, PASS, radio
-/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SecondaryOnly-UL -r 0,       5s,         243b-49a6/tplx;bfaf-fd91/tilx;5d34-0f8a/~tNl;e4c7-ab4d/sz, PASS, radio
+/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SecondaryOnly-UL -r 0,       5s,         dcf3-f8c6/tplx;a3aa-0bf5/tilx;85e8-1692/~tNl;5dec-0166/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SplitBearer-DL -r 0,         5s,         a8b9-eb9f/tplx;1513-c67e/tilx;b962-97ab/~tNl;0813-643b/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SplitBearer-UL -r 0,         5s,         1c1a-333d/tplx;cfc0-0c93/tilx;54a2-30ff/~tNl;c04b-14ca/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-McgBearer-DL -r 0,          5s,         a6d0-7fc3/tplx;adf8-ddd8/tilx;590a-bcda/~tNl;2a0b-257d/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SplitBearer-Configured-DL -r 0, 5s,     608a-4bd7/tplx;00ae-997c/tilx;b962-97ab/~tNl;0813-643b/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-ScgBearer-DL -r 0,           5s,         eb0e-8063/tplx;cb05-5224/tilx;904f-6c34/~tNl;6a18-be1c/sz, PASS, radio
-/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-ScgBearer-UL -r 0,           5s,         45c6-2a8e/tplx;d91f-e4aa/tilx;5d34-0f8a/~tNl;613c-2eb6/sz, PASS, radio
+/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-ScgBearer-UL -r 0,           5s,         86ad-1166/tplx;28c5-530c/tilx;85e8-1692/~tNl;0a4f-56c5/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-ReorderWindowStall -r 0,     20s,        ae7c-ca76/tplx;6a96-fe78/tilx;57be-c426/~tNl;5fae-d4ea/sz, PASS, radio
-/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SplitBearer-Threshold-UL -r 0, 20s,       d82b-ba6c/tplx;6938-66c2/tilx;62f7-0c0b/~tNl;f90c-550c/sz, PASS, radio
+/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c DualConn-SplitBearer-Threshold-UL -r 0, 20s,       dabf-d0d8/tplx;d5a9-2e2c/tilx;bc56-28a7/~tNl;c300-2c29/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-VoIP-DL -r 0,              5s,         ab0b-10b9/tplx;c1f0-a89b/tilx;d1de-3cf8/~tNl;9dc2-b025/sz, PASS, radio
-/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-VoIP-UL -r 0,              5s,         8562-44be/tplx;cdcd-280a/tilx;424d-edd7/~tNl;2851-804d/sz, PASS, radio
+/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-VoIP-UL -r 0,              5s,         b06e-2b5e/tplx;37b8-8cfd/tilx;a5de-8c72/~tNl;a501-609e/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-SplitBearer-Configured-DL -r 0, 5s,     9f47-9090/tplx;4034-304e/tilx;1857-aa7b/~tNl;4277-3772/sz, PASS, radio
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-MultiQfi-DL -r 0,          5s,         5ea7-51f2/tplx;c9be-369c/tilx;b8f1-4e12/~tNl;c54e-58d4/sz, PASS, radio
-/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-MultiQfi-UL -r 0,          5s,         fa18-d261/tplx;7acb-99f4/tilx;944d-de4a/~tNl;2858-d341/sz, PASS, radio
+/simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-MultiQfi-UL -r 0,          5s,         8f9c-7d6e/tplx;6e77-d1d5/tilx;15f2-3c27/~tNl;f2a1-4acf/sz, PASS, radio
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-DL -r 0,               20s,         b8a9-3f50/tplx;ed57-4fc7/tilx;04ae-06f0/~tNl;d9fb-7a1a/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-DL -r 1,               20s,         ee12-23b9/tplx;0ca6-6ee9/tilx;0d74-c1fe/~tNl;e30d-d937/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-DL -r 2,               20s,         1c38-beb2/tplx;f88e-94b9/tilx;712d-102d/~tNl;2077-8532/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-DL -r 3,               20s,         d91e-0618/tplx;0e70-8246/tilx;c9e6-7e98/~tNl;daf7-b7fc/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-DL -r 4,               20s,         4913-a6f3/tplx;4b70-4a7e/tilx;a5d4-65a8/~tNl;8733-355a/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 0,               20s,         5a3c-b8e3/tplx;26dc-cb25/tilx;5df0-cb87/~tNl;1945-c444/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 1,               20s,         c355-360b/tplx;b6f9-a146/tilx;72c5-971e/~tNl;f279-349a/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 2,               20s,         a706-239f/tplx;eb77-794e/tilx;1037-470e/~tNl;b290-576a/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 3,               20s,         8eee-9424/tplx;2138-e240/tilx;14d6-28bc/~tNl;6eac-3465/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 4,               20s,         5677-c42f/tplx;98e4-dd63/tilx;5960-9a56/~tNl;2bf4-b6a4/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 0,               20s,         bb05-aa12/tplx;b1af-c2ec/tilx;9867-f3fd/~tNl;09e3-90e6/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 1,               20s,         0859-e6ac/tplx;376d-75d6/tilx;96ee-468d/~tNl;dc31-b6f6/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 2,               20s,         4197-c93e/tplx;2ecb-416b/tilx;d736-bd13/~tNl;d88f-aaec/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 3,               20s,         3559-98d4/tplx;d8de-6177/tilx;8974-81e9/~tNl;a970-5864/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c MultiCell-CBR-UL -r 4,               20s,         67d9-b468/tplx;4eb0-343d/tilx;a176-73ef/~tNl;13de-ecdd/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-DL -r 0,              10s,         f212-21a5/tplx;16ff-eea0/tilx;5519-13c4/~tNl;aabf-ad83/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-DL -r 1,              10s,         a4c8-8d9b/tplx;01d0-b0ca/tilx;fe08-a4b4/~tNl;2cfa-a159/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-DL -r 2,              10s,         9f22-9f31/tplx;cd85-4387/tilx;3926-b703/~tNl;811b-f168/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-DL -r 3,              10s,         2151-1b9f/tplx;c81e-0189/tilx;4cfd-a5d9/~tNl;f6df-e6db/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-DL -r 4,              10s,         8fe9-254a/tplx;409f-2038/tilx;863c-ae98/~tNl;5701-c9a6/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 0,              10s,         c54b-9b09/tplx;63d8-a599/tilx;0366-f34f/~tNl;27b3-970f/sz, PASS, radio interference multicarrier
-/simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 1,              10s,         c023-bf9a/tplx;2ed8-8f96/tilx;0d80-4ca4/~tNl;f1c3-b2b7/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 0,              10s,         97fa-1fce/tplx;b2d4-7163/tilx;7ed0-6fce/~tNl;5cf9-d84e/sz, PASS, radio interference multicarrier
+/simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 1,              10s,         dcb2-6b54/tplx;0d59-4c04/tilx;5837-3625/~tNl;0c6a-deb3/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 2,              10s,         7925-fc8a/tplx;d10e-d71b/tilx;664b-fdc7/~tNl;08f7-6b07/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 3,              10s,         47ed-6ba2/tplx;10de-f175/tilx;3177-cf06/~tNl;438c-5cc8/sz, PASS, radio interference multicarrier
 /simulations/nr/test_numerology/,        -f omnetpp.ini -c SingleCell-CBR-UL -r 4,              10s,         1d5f-1b4e/tplx;1969-b11e/tilx;6a1b-7459/~tNl;d849-200b/sz, PASS, radio interference multicarrier
 /simulations/nr/test_tdd/,               -f omnetpp.ini -c TestTdd -r 0 --warmup-period=0s,      5s,         7027-45fc/tplx;db16-4996/tilx;765e-71d6/~tNl;a3cb-1c9b/sz, PASS, radio interference
-/simulations/nr/d2d/,                    -f omnetpp.ini -c ChannelModel-DynamicLos -r 0,         20s,        3051-ae1e/tplx;fe33-5a17/tilx;967f-12b2/~tNl;8079-0489/sz, PASS, radio propagation
-/simulations/nr/d2d/,                    -f omnetpp.ini -c ChannelModel-IndoorD2D -r 0,           5s,        76bf-b517/tplx;a246-f015/tilx;d809-db35/~tNl;b6c5-0f0e/sz, PASS, radio propagation
+/simulations/nr/d2d/,                    -f omnetpp.ini -c ChannelModel-DynamicLos -r 0,         20s,        9597-70af/tplx;db76-d20b/tilx;17e3-d187/~tNl;babb-8b4f/sz, PASS, radio propagation
+/simulations/nr/d2d/,                    -f omnetpp.ini -c ChannelModel-IndoorD2D -r 0,           5s,        9832-30fd/tplx;3c2d-01fe/tilx;3fab-86a7/~tNl;dc57-9083/sz, PASS, radio propagation
 /simulations/nr/dualConnectivity/,       -f omnetpp.ini -c NeDualConn-VoIP-DL-IPv6 -r 0,           5s,        c0af-6d6d/tplx;259c-7546/tilx;de08-dd87/~tNl;3b2f-e2fe/sz, PASS, radio
 /simulations/lte/d2d/,                   -f omnetpp.ini -c SinglePair-UDP-D2D-IPv6 -r 0,           5s,        358f-0b5b/tplx;4548-2cc4/tilx;878e-fa58/~tNl;19fd-e81b/sz, PASS, radio

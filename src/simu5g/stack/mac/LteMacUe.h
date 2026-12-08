@@ -121,6 +121,9 @@ class LteMacUe : public LteMacBase
     /// Whether a BSR is waiting to be sent (checked in macPduMake() before appending a BSR control element).
     virtual bool isBsrPending() const { return bsrTriggered_; }
 
+    /// Whether any connection has data waiting for a grant (in its virtual buffer).
+    virtual bool hasBacklog() const;
+
     /// The buffer occupancy a BSR reports: every UL connection's virtual-buffer
     /// backlog plus, per connection with backlog, its RLC header. Used by both
     /// reporting paths (the standalone BSR-only PDU and the piggybacked control
