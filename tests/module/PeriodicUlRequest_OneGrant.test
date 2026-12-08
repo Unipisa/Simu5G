@@ -1,0 +1,56 @@
+%description:
+A UE with periodic uplink traffic requests resources (sends a RAC request) for every
+datagram when the datagram arrives, although the response window of its previous request
+(raResponseWindow, 20 slots in NR) is not over: the grants that followed that request took
+all the data, so the UE has no response left to wait for.
+
+ue[0] sends the server a 100-byte datagram every 20 ms, which is 20 slots. The grant that
+answers the request is large enough for the datagram.
+
+Checks: the server receives every datagram, each of them 8 ms after it was sent, and
+the UE's MAC sends 90 packets, two per datagram: the RAC request and one MAC PDU.
+A UE that waits for the end of the response window sends a request every 22 slots
+only, so the delay of the datagrams grows from one to the next, up to 24 ms.
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = simu5g.test.moduletest.lib.NrSessionTestNetwork
+sim-time-limit = 1.1s
+
+# the results the test checks
+*.server.app[*].packet*.scalar-recording = true
+*.server.app[*].endToEndDelay.result-recording-modes = min,max
+*.server.app[*].endToEndDelay*.scalar-recording = true
+*.ue[0].cellularNic.nrMac.sentPacketToLowerLayer*.scalar-recording = true
+
+# the flow, and the sink
+*.ue[0].numApps = 1
+*.ue[0].app[0].typename = "UdpBasicApp"
+*.ue[0].app[0].destAddresses = "server"
+*.ue[0].app[0].destPort = 3000
+*.ue[0].app[0].messageLength = 100B
+*.ue[0].app[0].sendInterval = 20ms
+*.ue[0].app[0].startTime = 0.1s
+*.ue[0].app[0].stopTime = 1s
+*.server.numApps = 1
+*.server.app[0].typename = "UdpSink"
+*.server.app[0].localPort = 3000
+
+include ../../lib/defaults.ini
+
+%#--------------------------------------------------------------------------------------------------------------
+%exitcode: 0
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar NrSessionTestNetwork.server.app[0] packetReceived:count 45
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar NrSessionTestNetwork.server.app[0] endToEndDelay:min 0.00800
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar NrSessionTestNetwork.server.app[0] endToEndDelay:max 0.00800
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar NrSessionTestNetwork.ue[0].cellularNic.nrMac sentPacketToLowerLayer:count 90
+%#--------------------------------------------------------------------------------------------------------------
