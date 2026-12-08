@@ -167,6 +167,8 @@ void GtpUser::handleMessage(cMessage *msg)
     }
     else if (msg->arrivedOn("socketIn")) {
         EV << "GtpUser::handleMessage - message from UDP layer" << endl;
+        if (msg->getKind() == UDP_I_ERROR)
+            throwTunnelPeerNotReached(check_and_cast<Indication *>(msg));
         Packet *packet = check_and_cast<Packet *>(msg);
         PacketPrinter printer; // turns packets into human-readable strings
         printer.printPacket(EV, packet); // print to standard output

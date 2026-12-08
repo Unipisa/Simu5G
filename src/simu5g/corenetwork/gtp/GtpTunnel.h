@@ -15,7 +15,9 @@
 #include <map>
 #include <ostream>
 
+#include <inet/common/packet/Message.h>
 #include <inet/common/packet/Packet.h>
+#include <inet/networklayer/common/Icmpv4ErrorTag_m.h>
 #include <inet/networklayer/common/L3Address.h>
 
 #include "simu5g/common/LteTypes.h"
@@ -176,6 +178,19 @@ inline inet::Ptr<GtpUserMsg> makeGtpUserHeader(Teid teid, Qfi qfi, PduSessionCon
     header->setChunkLength(headerLength);
     header->setLengthField((headerLength - inet::B(8) + tpduLength).get());
     return header;
+}
+
+/**
+ * Stops the simulation when UDP hands a GTP-U module an error indication: an ICMP
+ * error came back for a G-PDU the module sent, so its tunnel peer was not reached.
+ */
+[[noreturn]] inline void throwTunnelPeerNotReached(const inet::Indication *indication)
+{
+    std::string cause;
+    if (const auto& icmpError = indication->findTag<inet::Icmpv4ErrorInd>())
+        cause = " (type " + std::to_string(icmpError->getType()) + ", code " + std::to_string(icmpError->getCode()) + ")";
+    throw omnetpp::cRuntimeError("A GTP-U packet sent by this module did not reach its tunnel peer: UDP reported an ICMP error%s. "
+            "Check the routes between the nodes of the core network, and their GTP-U ports (localPort, tunnelPeerPort)", cause.c_str());
 }
 
 } //namespace
