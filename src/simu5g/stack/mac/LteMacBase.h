@@ -197,6 +197,9 @@ class LteMacBase : public cSimpleModule
     // record the last TTI that HARQ processes for a given UE have been aborted (useful for D2D switching)
     std::map<MacNodeId, simtime_t> resetHarq_;
 
+    // when the radio link to a node was last released: a frame of the node that started to arrive by then is not received
+    std::map<MacNodeId, simtime_t> linkReleaseTime_;
+
     // reference to the phy layer
     opp_component_ptr<PhyBase> phy_;
 
@@ -255,11 +258,19 @@ class LteMacBase : public cSimpleModule
     /**
      * Tear down all MAC/HARQ/connection state for a node after an RLC-detected
      * radio link failure (TS 38.322 5.3.2 / TS 36.322 5.2.1: indicate max
-     * retransmissions to upper layers). Marks HARQ reset so any in-flight
-     * feedback for the node is dropped this TTI (isHarqReset()), then calls the
-     * (virtual) deleteQueues(). Driven by BearerManagement::handleRadioLinkFailure.
+     * retransmissions to upper layers). Records the release, so that the frames
+     * of the node that are in the air are not received (isFrameOfReleasedLink()),
+     * then calls the (virtual) deleteQueues(). Driven by
+     * BearerManagement::handleRadioLinkFailure.
      */
     virtual void deleteQueuesRadioLinkFailure(MacNodeId nodeId);
+
+    /**
+     * Whether a frame of the given node that started to arrive at the given time
+     * belongs to a radio link that has been released since: one that was in the
+     * air, or went on air in the same instant, when the link was released.
+     */
+    virtual bool isFrameOfReleasedLink(MacNodeId srcId, simtime_t receptionStartTime) const;
 
     //* public utility function - drops ownership of an object
     void dropObj(cOwnedObject *obj)

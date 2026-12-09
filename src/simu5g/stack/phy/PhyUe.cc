@@ -172,6 +172,7 @@ void PhyUe::handleAirFrame(cMessage *msg)
 {
     AirFrame *frame = static_cast<AirFrame *>(msg);
     UserControlInfo *lteInfo = new UserControlInfo(frame->getAdditionalInfo());
+    lteInfo->setReceptionStartTime(frame->getReceptionStartTime());
 
     EV << "PhyUe: received new AirFrame with ID " << frame->getId() << " from channel" << endl;
 

@@ -156,6 +156,7 @@ class UserControlInfo extends LteControlInfo {
     // blocks granted on all Remotes, all Bands
     unsigned int totalGrantedBlocks = 0;                // note: currently unread
     unsigned int grantId = 0;                           // grantId related to the grand that allowed the sending of a MEC PDU (used only for MAC PDU sent by UEs)
+    simtime_t receptionStartTime = -1;                  // When the frame that carried the packet started to arrive at the receiver; set by the receiving PHY, -1 until then
 
     UserTxParams *userTxParams @owned;
     RbMap grantedBlocks;

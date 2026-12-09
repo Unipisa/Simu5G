@@ -114,6 +114,17 @@ void LteMacBase::fromPhy(cPacket *pktAux)
     MacNodeId src = userInfo->getSourceId();
     GHz carrierFreq = userInfo->getCarrierFrequency();
 
+    // The release of a radio link ends what the two nodes had under way: a grant, a
+    // RAC response, H-ARQ feedback or data that was in the air at the release would
+    // act on state the release has deleted.
+    ASSERT(userInfo->getReceptionStartTime() >= SIMTIME_ZERO);
+    if (isFrameOfReleasedLink(src, userInfo->getReceptionStartTime())) {
+        EV << NOW << " Mac::fromPhy: node " << nodeId_ << " - " << pkt->getName() << " of node " << src
+           << " was in the air when the link to it was released; not received" << endl;
+        delete pkt;
+        return;
+    }
+
     if (userInfo->getFrameType() == HARQPKT) {
         if (harqTxBuffers_.find(carrierFreq) == harqTxBuffers_.end()) {
             HarqTxBuffers newTxBuffs;
@@ -458,11 +469,17 @@ void LteMacBase::deleteQueuesRadioLinkFailure(MacNodeId nodeId)
 {
     Enter_Method_Silent();
     EV << NOW << " LteMacBase::deleteQueuesRadioLinkFailure - RLF teardown for node " << nodeId << endl;
-    // Ignore any in-flight HARQ feedback for this node for the rest of this TTI
-    // (isHarqReset() consults resetHarq_), then tear down all MAC/HARQ/connection
-    // state. deleteQueues() is virtual -> dispatches to the LteMacEnb/LteMacUe override.
-    resetHarq_[nodeId] = NOW;
+    // Frames of this node that are in the air are not received (fromPhy() consults
+    // linkReleaseTime_); then tear down all MAC/HARQ/connection state. deleteQueues()
+    // is virtual -> dispatches to the LteMacEnb/LteMacUe override.
+    linkReleaseTime_[nodeId] = NOW;
     deleteQueues(nodeId);
+}
+
+bool LteMacBase::isFrameOfReleasedLink(MacNodeId srcId, simtime_t receptionStartTime) const
+{
+    auto it = linkReleaseTime_.find(srcId);
+    return it != linkReleaseTime_.end() && receptionStartTime <= it->second;
 }
 
 void LteMacBase::decreaseNumerologyPeriodCounter()
@@ -510,6 +527,7 @@ void LteMacBase::initialize(int stage)
         WATCH(lcConfig_);
         WATCH(numerologyPeriodCounter_);
         WATCH(resetHarq_);
+        WATCH(linkReleaseTime_);
         WATCH(harqTxBuffers_);
         WATCH(harqRxBuffers_);
         WATCH(nrFromUpper_);
