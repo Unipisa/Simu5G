@@ -469,6 +469,10 @@ void LteMacBase::deleteQueuesRadioLinkFailure(MacNodeId nodeId)
 {
     Enter_Method_Silent();
     EV << NOW << " LteMacBase::deleteQueuesRadioLinkFailure - RLF teardown for node " << nodeId << endl;
+    // The release does not cut an exchange with RLC short: a request without its answer
+    // would leave this tick's schedule naming connections that no longer exist.
+    checkSduRequestsAnswered();
+
     // Frames of this node that are in the air are not received (fromPhy() consults
     // linkReleaseTime_); then tear down all MAC/HARQ/connection state. deleteQueues()
     // is virtual -> dispatches to the LteMacEnb/LteMacUe override.

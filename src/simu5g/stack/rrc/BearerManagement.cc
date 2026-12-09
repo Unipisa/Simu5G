@@ -228,8 +228,9 @@ BearerManagement::~BearerManagement()
 void BearerManagement::handleMessage(cMessage *msg)
 {
     if (msg == rlfTrigger_) {
-        // Drain deferred radio-link-failure teardowns at a safe point (a fresh event),
-        // never from inside RLC/PDCP processing.
+        // Release the failed links at a safe point: in an event of its own, never from
+        // inside RLC/PDCP processing, and when no packet is on its way between the
+        // MAC and RLC of either end (see scheduleRadioLinkFailure()).
         auto pending = pendingRlf_;   // copy: teardown deletes entity modules
         pendingRlf_.clear();
         for (const auto &[nodeId, nrStack] : pending)
@@ -295,8 +296,13 @@ void BearerManagement::scheduleRadioLinkFailure(MacNodeId nodeId, bool nrStack)
     EV << NOW << " BearerManagement::scheduleRadioLinkFailure - node " << nodeId
        << (nrStack ? " (NR)" : " (LTE)") << endl;
     pendingRlf_.insert({nodeId, nrStack});
-    if (!rlfTrigger_)
+    if (!rlfTrigger_) {
         rlfTrigger_ = new cMessage("rlfTrigger");
+        // After the MAC ticks of this instant (priority 1) and the exchanges with RLC
+        // they start (priority 0): RLC declares a failure on a STATUS PDU that the MAC
+        // delivers in the tick in which it also asks RLC for PDUs to send.
+        rlfTrigger_->setSchedulingPriority(2);
+    }
     if (!rlfTrigger_->isScheduled())
         scheduleAt(simTime(), rlfTrigger_);
 }
