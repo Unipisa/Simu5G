@@ -396,9 +396,18 @@ handing over between them, in each of the five Indoor Factory sub-scenarios.
 ### Other fixes
 
 Most of the radio and MAC fixes of this release are described in a GitHub issue
-of their own; see "How the fixes change results" above. The fixes below have
-none:
+of their own; see "How the fixes change results" above. Most of the fixes
+below have none:
 
+- **Radio link failure with RLC AM.** Fixed a bug that caused a simulation to
+  stop with an error when the radio link of an RLC AM bearer failed, as
+  happens on a lossy channel. The error was `std::out_of_range: map::at`,
+  `No logical channel configuration for MacCid(...)` or `H-ARQ TX: feedback
+  is not for the pdu in this unit`. The failed link was released at once,
+  which could fall between the MAC asking RLC for a PDU and getting it, and
+  frames in the air at the release were still received. The link is now
+  released when the processing of the TTI is over, and such frames are not
+  received. (issue #317)
 - A one-to-many D2D frame now interferes at the D2D transmit power it is sent
   at, not the cellular one.
 - A RAC request from a UE the cell no longer serves now gets no response; it
