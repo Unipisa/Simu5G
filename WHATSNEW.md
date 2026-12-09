@@ -337,6 +337,21 @@ cited with each item has the details and the measured effect.
   carrier's blocks, where it could be booked on another carrier's (in
   `nr/test_multiCarrier` the uplink delay rises by about 10 ms). (issues #354,
   #355)
+- **LTE uplink retransmissions.** Fixed a bug that caused stalls in uplink
+  traffic when H-ARQ retransmissions were involved. The eNodeB never granted
+  an uplink retransmission (it removed the PDU of a failed reception before
+  its scheduler looked for it), and a UE retransmits only on a grant. So a MAC
+  PDU that the eNodeB could not decode went out again only when a grant for
+  new data happened to fall on a subframe of its H-ARQ process, which took
+  hundreds of milliseconds with periodic traffic; the eNodeB's RLC held back
+  the packets sent after it until then, and delivered them in one burst. The
+  PDU is now retransmitted 8 ms after the failed attempt: the stalls are gone,
+  maximum delays and jitter are much lower, and mean delays somewhat lower (in
+  `lte/demo` `SchedulersTest` the mean uplink RLC delay goes from 12.25 to
+  9.93 ms). In LTE uplink the eNodeB also schedules the retransmissions of a
+  subframe before its RAC grants now; the RAC grants could take their blocks,
+  which delayed a retransmission by another 8 ms. NR uplink is not affected.
+  (issue #358)
 - **The `rcvdSinr` statistics.** Their means now include the receptions lost
   for certain (CQI 0, or below the curves), which they left out because the
   reception decision returned before recording them, so they are lower where
