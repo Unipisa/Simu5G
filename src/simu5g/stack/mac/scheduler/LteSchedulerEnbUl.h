@@ -59,6 +59,15 @@ class LteSchedulerEnbUl : public LteSchedulerEnb
     //! Updates HARQ descriptor current process pointer (to be called every TTI by main loop).
     virtual void updateHarqDescs();
 
+    /// Whether a retransmission is bound to the TTI in which its H-ARQ process comes
+    /// round (synchronous H-ARQ). The PDU of a failed reception is then kept until that
+    /// TTI is scheduled; otherwise the retransmission is granted in the TTI of the NACK.
+    virtual bool isHarqSynchronous() const { return true; }
+
+    /// The H-ARQ process of the UE that waits for a retransmission and comes round in
+    /// the TTI that is being scheduled, HARQ_NONE if there is none.
+    virtual unsigned char findProcessToRetransmit(MacNodeId nodeId, GHz carrierFrequency);
+
     /**
      * Updates current schedule list with RAC grant responses.
      * @return TRUE if OFDM space is exhausted.

@@ -27,6 +27,8 @@ class NrSchedulerGnbUl : public LteSchedulerEnbUl
     // does nothing with asynchronous H-ARQ
     void updateHarqDescs() override {}
 
+    bool isHarqSynchronous() const override { return false; }
+
     bool checkEligibility(MacNodeId id, Codeword& cw, GHz carrierFrequency) override;
 
     /**

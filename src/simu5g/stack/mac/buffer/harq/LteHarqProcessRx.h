@@ -119,6 +119,11 @@ class LteHarqProcessRx
     virtual int64_t getByteLength(Codeword cw);
 
     /**
+     * @return the time of the last reception on the codeword
+     */
+    inet::simtime_t getRxTime(Codeword cw) const { return rxTime_.at(cw); }
+
+    /**
      * @return the codeword status
      */
     virtual RxHarqPduStatus getUnitStatus(Codeword cw)

@@ -838,6 +838,10 @@ void LteMacEnb::handleSelfMessage()
         if (getNumerologyPeriodCounter(binder_->getNumerologyIndexFromCarrierFreq(carrierFreq)) > 0)
             continue;
 
+        // with synchronous H-ARQ, a PDU is kept until its retransmission arrives or it is given up
+        if (enbSchedulerUl_->isHarqSynchronous())
+            continue;
+
         for (auto& hit : harqRxBuffer)
             hit.second->purgeCorruptedPdus();
     }

@@ -11,6 +11,9 @@
 //
 
 #include "simu5g/stack/mac/scheduler/LteSchedulerEnbUl.h"
+
+#include <cmath>
+
 #include "simu5g/stack/mac/LteMacEnb.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqBufferRx.h"
 #include "simu5g/stack/mac/allocator/LteAllocationModule.h"
@@ -257,6 +260,29 @@ void LteSchedulerEnbUl::racscheduleBackground(unsigned int& racAllocatedBlocks, 
     }
 }
 
+unsigned char LteSchedulerEnbUl::findProcessToRetransmit(MacNodeId nodeId, GHz carrierFrequency)
+{
+    // A PDU received in TTI r was sent in r-1, and its process comes round in r-1+P, then
+    // every P TTIs, P being the number of processes. The grants of this TTI are for the
+    // transmissions 2 TTIs later. The time of the reception tells the process, and not
+    // harqStatus_: that counter can be out of step with the UE's own.
+    const unsigned int grantToTransmissionTtis = 2;
+    LteHarqBufferRx *harqBuffer = harqRxBuffers_->at(carrierFrequency).at(nodeId);
+    double tti = binder_->getSlotDurationFromNumerologyIndex(binder_->getNumerologyIndexFromCarrierFreq(carrierFrequency));
+    unsigned int numProcesses = harqBuffer->getProcesses();
+    for (unsigned char acid = 0; acid < numProcesses; ++acid) {
+        LteHarqProcessRx *process = harqBuffer->getProcess(acid);
+        for (Codeword cw = 0; cw < MAX_CODEWORDS; ++cw) {
+            if (process->getUnitStatus(cw) != RXHARQ_PDU_CORRUPTED)
+                continue;
+            long ttisSinceTransmission = std::lround((NOW - process->getRxTime(cw)).dbl() / tti) + 1;
+            if ((ttisSinceTransmission + grantToTransmissionTtis) % numProcesses == 0)
+                return acid;
+        }
+    }
+    return HARQ_NONE;
+}
+
 bool LteSchedulerEnbUl::rtxschedule(GHz carrierFrequency, BandLimitVector *bandLim)
 {
     try {
@@ -276,21 +302,9 @@ bool LteSchedulerEnbUl::rtxschedule(GHz carrierFrequency, BandLimitVector *bandL
                     continue;
                 }
 
-                // get current Harq Process for nodeId
-                unsigned char currentAcid = harqStatus_[carrierFrequency].at(nodeId);
-
                 // check whether the UE has a H-ARQ process waiting for retransmission. If not, skip UE.
-                bool skip = true;
-                unsigned char acid = (currentAcid + 2) % (harqBuffer->getProcesses());
-                LteHarqProcessRx *currentProcess = harqBuffer->getProcess(acid);
-                std::vector<RxUnitStatus> procStatus = currentProcess->getProcessStatus();
-                for (const auto& status : procStatus) {
-                    if (status.second == RXHARQ_PDU_CORRUPTED) {
-                        skip = false;
-                        break;
-                    }
-                }
-                if (skip) {
+                unsigned char acid = findProcessToRetransmit(nodeId, carrierFrequency);
+                if (acid == HARQ_NONE) {
                     ++it;
                     continue;
                 }
