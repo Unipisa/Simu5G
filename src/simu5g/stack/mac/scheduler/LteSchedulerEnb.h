@@ -166,6 +166,10 @@ class LteSchedulerEnb : public cSimpleModule
      */
     virtual void initializeSchedulerPeriodCounter(NumerologyIndex maxNumerologyIndex);
 
+    /// Whether a retransmission is bound to the TTI in which its H-ARQ process comes
+    /// round (synchronous H-ARQ, as in LTE uplink)
+    virtual bool isHarqSynchronous() const { return false; }
+
     /**
      * Schedule data. Returns one schedule list per carrier
      * @param list

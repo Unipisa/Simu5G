@@ -114,9 +114,14 @@ std::map<GHz, LteMacScheduleList> *LteSchedulerEnb::schedule()
             continue;
         }
 
-        // scheduling of RAC requests, retransmissions, and transmissions
+        // scheduling of RAC requests, retransmissions, and transmissions. With synchronous
+        // H-ARQ a retransmission is bound to this TTI, while a RAC request can be served in
+        // the next one, so the retransmissions go first there
         EV << "________________________start RAC+RTX _______________________________" << endl;
-        if (!(scheduler->scheduleRacRequests()) && !(scheduler->scheduleRetransmissions())) {
+        bool spaceEnded = isHarqSynchronous()
+            ? scheduler->scheduleRetransmissions() || scheduler->scheduleRacRequests()
+            : scheduler->scheduleRacRequests() || scheduler->scheduleRetransmissions();
+        if (!spaceEnded) {
             EV << "___________________________end RAC+RTX ________________________________" << endl;
             EV << "___________________________start SCHED ________________________________" << endl;
             scheduler->updateSchedulingInfo();

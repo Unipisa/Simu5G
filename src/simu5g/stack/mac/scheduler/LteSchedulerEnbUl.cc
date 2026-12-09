@@ -93,6 +93,13 @@ bool LteSchedulerEnbUl::racschedule(GHz carrierFrequency, BandLimitVector *bandL
     if (map_it != racStatus_.end()) {
         RacStatus& racStatus = map_it->second;
         for (const auto& [nodeId, _] : racStatus) {
+            // a UE gets one transport block per carrier in a TTI: with a retransmission
+            // granted, its request waits for the next TTI
+            if (allocatedCws(carrierFrequency, nodeId) > 0) {
+                EV << NOW << " LteSchedulerEnbUl::racschedule RAC for node " << nodeId << " deferred, the node has a grant in this TTI" << endl;
+                continue;
+            }
+
             EV << NOW << " LteSchedulerEnbUl::racschedule handling RAC for node " << nodeId << endl;
 
             // apply the allowed-band restriction for this user, on a vector of its own
@@ -180,8 +187,13 @@ bool LteSchedulerEnbUl::racschedule(GHz carrierFrequency, BandLimitVector *bandL
             }
         }
 
-        // clean up all requests
-        racStatus.clear();
+        // clean up all requests but the deferred ones
+        for (auto it = racStatus.begin(); it != racStatus.end(); ) {
+            if (allocatedCws(carrierFrequency, it->first) > 0)
+                ++it;
+            else
+                it = racStatus.erase(it);
+        }
     }
 
     if (racAllocatedBlocks < numBands) {
