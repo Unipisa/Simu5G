@@ -1,6 +1,6 @@
 # What's New in Simu5G
 
-## v1.9.0 (unreleased)
+## v1.9.0 (2026-12-09)
 
 Since version 1.3.1, the overhaul of Simu5G has reworked and extended most of
 the protocol stack above the radio: the control plane, QoS and bearers, PDCP
