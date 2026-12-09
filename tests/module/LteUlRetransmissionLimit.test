@@ -1,0 +1,57 @@
+%description:
+An LTE UE and its eNodeB give an uplink MAC PDU up after the same transmission
+attempt, the last one that maxHarqRtx allows (three retransmissions by default), and
+the H-ARQ process is free for the next PDU at both ends.
+
+ue[0] sends the server a 20-byte datagram every 40 ms; a datagram makes one MAC PDU.
+The eNodeB's receiver loses every transmission attempt of every uplink PDU. The UE
+retransmits a PDU every 8 TTIs, so its four attempts are over before the next
+datagram.
+
+Checks: the simulation completes, the server receives no datagram, and the UE's MAC
+sends 115 packets, five for each of the 23 datagrams: the RAC request and the four
+transmission attempts of the MAC PDU.
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = simu5g.test.moduletest.lib.EpcSessionTestNetwork
+sim-time-limit = 1.1s
+
+# the results the test checks
+*.server.app[*].packet*.scalar-recording = true
+*.ue[0].app[*].packet*.scalar-recording = true
+*.ue[0].cellularNic.mac.sentPacketToLowerLayer*.scalar-recording = true
+
+# every transmission attempt of an uplink MAC PDU fails
+*.eNB.cellularNic.**.receiver.errorModel.typename = "ConfiguredRateErrorModel"
+*.eNB.cellularNic.**.receiver.errorModel.perUl = 1
+*.eNB.cellularNic.**.receiver.errorModel.harqReduction = 1
+
+# the flow, and the sink
+*.ue[0].numApps = 1
+*.ue[0].app[0].typename = "UdpBasicApp"
+*.ue[0].app[0].destAddresses = "server"
+*.ue[0].app[0].destPort = 3000
+*.ue[0].app[0].messageLength = 20B
+*.ue[0].app[0].sendInterval = 40ms
+*.ue[0].app[0].startTime = 0.1s
+*.ue[0].app[0].stopTime = 1s
+*.server.numApps = 1
+*.server.app[0].typename = "UdpSink"
+*.server.app[0].localPort = 3000
+
+include ../../lib/defaults.ini
+
+%#--------------------------------------------------------------------------------------------------------------
+%exitcode: 0
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar EpcSessionTestNetwork.ue[0].app[0] packetSent:count 23
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar EpcSessionTestNetwork.server.app[0] packetReceived:count 0
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar EpcSessionTestNetwork.ue[0].cellularNic.mac sentPacketToLowerLayer:count 115
+%#--------------------------------------------------------------------------------------------------------------

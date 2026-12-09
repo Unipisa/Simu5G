@@ -1,0 +1,65 @@
+%description:
+The eNodeB grants an uplink H-ARQ retransmission before it serves RAC requests: the
+retransmission is bound to the TTI of its H-ARQ process, while a RAC grant can come
+a TTI later.
+
+The cell has 6 resource blocks. ue[0] sends the server a 20-byte datagram every
+20 ms, and the eNodeB's receiver loses the first transmission attempt of every
+uplink PDU, as in LteUlRetransmissionTiming. ue[1] to ue[6] send a datagram every
+20 ms too, 8 ms after ue[0], so the eNodeB has their six RAC requests to serve in
+the very TTI in which it has to grant ue[0]'s retransmission. A RAC grant takes at
+least one block, so the six of them take the whole cell.
+
+Checks: the server receives every datagram of ue[0] 16 ms after it was sent, as it
+does with ue[0] alone. With the RAC requests served first no block is left for the
+retransmission, and it is granted 8 TTIs later.
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = simu5g.test.moduletest.lib.EpcSessionTestNetwork
+sim-time-limit = 1.1s
+
+# the results the test checks
+*.server.app[0].packet*.scalar-recording = true
+*.server.app[0].endToEndDelay.result-recording-modes = min,max
+*.server.app[0].endToEndDelay*.scalar-recording = true
+
+**.numResourceBlocks = 6
+*.numUe = 7
+
+# the first transmission attempt of an uplink MAC PDU fails, the second one succeeds
+*.eNB.cellularNic.**.receiver.errorModel.typename = "ConfiguredRateErrorModel"
+*.eNB.cellularNic.**.receiver.errorModel.perUl = 1
+*.eNB.cellularNic.**.receiver.errorModel.harqReduction = 0
+
+# the flows, and their sinks: ue[0] to port 3000, the others to port 3001
+*.ue[*].numApps = 1
+*.ue[*].app[0].typename = "UdpBasicApp"
+*.ue[*].app[0].destAddresses = "server"
+*.ue[*].app[0].messageLength = 20B
+*.ue[*].app[0].sendInterval = 20ms
+*.ue[*].app[0].stopTime = 1s
+*.ue[0].app[0].destPort = 3000
+*.ue[0].app[0].startTime = 0.1s
+*.ue[*].app[0].destPort = 3001
+*.ue[*].app[0].startTime = 0.108s
+*.server.numApps = 2
+*.server.app[*].typename = "UdpSink"
+*.server.app[0].localPort = 3000
+*.server.app[1].localPort = 3001
+
+include ../../lib/defaults.ini
+
+%#--------------------------------------------------------------------------------------------------------------
+%exitcode: 0
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar EpcSessionTestNetwork.server.app[0] packetReceived:count 45
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar EpcSessionTestNetwork.server.app[0] endToEndDelay:min 0.0160003108
+%#--------------------------------------------------------------------------------------------------------------
+%contains: results/General-#0.sca
+scalar EpcSessionTestNetwork.server.app[0] endToEndDelay:max 0.0160003108
+%#--------------------------------------------------------------------------------------------------------------
