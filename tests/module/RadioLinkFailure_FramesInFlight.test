@@ -1,0 +1,70 @@
+%description:
+Frames that are in the air when a radio link is released are not received: the release ends
+what the two nodes had under way.
+
+One gNB and one UE with an acknowledged mode bearer, on a channel that loses 80% of the uplink
+transmission attempts and none of the downlink ones. The UE sends the server 40 bytes every
+10 ms. An RLC PDU that reaches maxRtxThreshold = 4 retransmissions fails the link; with
+t311 = 1 s and t301 = 0.1 s the link is re-established 1.1 s later, and the flow goes on.
+
+At the link's second failure, at 3.352 s, an uplink grant of the gNB is in the air. The UE,
+whose H-ARQ buffers the release had deleted, received the grant and sent a buffer status report
+on it, in a new H-ARQ process 0. The gNB's H-ARQ feedback for a PDU the UE had sent in process 0
+before the release arrived next, did not match the PDU in the process, and the UE's MAC aborted,
+at 3.353 s ("H-ARQ TX: feedback is not for the pdu in this unit, maybe the addressed one was
+dropped" in NrMacUe).
+
+Checked: the run reaches its time limit, and the link is re-established.
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = simu5g.test.moduletest.lib.NrSessionTestNetwork
+sim-time-limit = 5s
+seed-set = 11
+
+# the radio link control module's log shows the link's re-establishment
+cmdenv-express-mode = false
+cmdenv-event-banners = false
+cmdenv-log-prefix = ""
+**.bearerManagement.cmdenv-log-level = info
+**.cmdenv-log-level = off
+
+# a channel that loses a set share of the transmission attempts, drawn from an RNG of its own
+*.radioMedium.nrChannelModelType = "IdealChannelModel"
+**.receiver.errorModel.typename = "ConfiguredRateErrorModel"
+**.harqReduction = 1
+num-rngs = 2
+**.cellularNic.radio.receiver.rng-0 = 1
+**.cellularNic.nrRadio.receiver.rng-0 = 1
+**.perUl = 0.8
+
+# an acknowledged mode bearer, and a link that is re-established 1.1 s after it fails
+*.bearerConfigurator.onDemandDrbs = [{coreNetwork: "5gc", isDefault: true, suppressSdapHeader: true, lcg: 3, rlcMode: "AM"}]
+**.maxRtxThreshold = 4
+**.bearerManagement.t311 = 1s
+**.bearerManagement.t301 = 0.1s
+
+# the uplink flow
+*.ue[*].numApps = 1
+*.ue[*].app[0].typename = "CbrSender"
+*.ue[*].app[0].destAddress = "server"
+*.ue[*].app[0].destPort = 1000
+*.ue[*].app[0].packetSize = 40B
+*.ue[*].app[0].samplingTime = 10ms
+*.ue[*].app[0].startTime = 0.1s
+*.server.numApps = 1
+*.server.app[0].typename = "CbrReceiver"
+*.server.app[0].localPort = 1000
+
+include ../../lib/defaults.ini
+
+%#--------------------------------------------------------------------------------------------------------------
+%exitcode: 0
+%#--------------------------------------------------------------------------------------------------------------
+%contains: stdout
+Simulation time limit reached
+%#--------------------------------------------------------------------------------------------------------------
+%contains: stdout
+RRC re-establishment complete
+%#--------------------------------------------------------------------------------------------------------------
