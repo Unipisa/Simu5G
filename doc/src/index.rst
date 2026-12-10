@@ -183,6 +183,13 @@ results, the release notes say so and explain why. The main milestones so far:
   and control-plane entry points in the nodes; GTP-U tunnels with per-session
   TEIDs; header compression modeled as ROHC, configured per bearer.
 
+- **v1.9.0**: the radio stack restructured around a network-level radio medium,
+  shaped after INET's, which keeps one channel state per link, shared by both
+  of its ends; path loss from the heights of the two antennas and the
+  deployment scenario of each cell; the channel model, the PHY and the MAC
+  reviewed against the 3GPP studies, fixed and covered by unit, module and
+  physics tests; the Indoor Factory scenario of TR 38.901.
+
 Many of these releases require changes to existing ini files, or to code that
 extends Simu5G. The `release notes
 <https://github.com/Unipisa/Simu5G/blob/master/WHATSNEW.md>`__ describe the
