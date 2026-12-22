@@ -68,6 +68,7 @@ class NtnNrMacUe : public NrMacUe
     omnetpp::simtime_t contentionResolutionWait_ = SIMTIME_ZERO;
 
     static omnetpp::simsignal_t ntnRacPreamblesSignal_;
+    static omnetpp::simsignal_t ntnRacProblemSignal_;
     static omnetpp::simsignal_t ntnBsrSentSignal_;
     static omnetpp::simsignal_t ntnPaddingBsrSentSignal_;
 
@@ -100,6 +101,13 @@ class NtnNrMacUe : public NrMacUe
 
     // Radio link failure and handover: MAC reset (TS 38.321 clause 5.12) for the state above.
     void deleteQueues(MacNodeId nodeId) override;
+
+    // Counts a failed preamble of the ongoing random access and, once maxRacAttempts have
+    // failed, indicates a random access problem to RRC, which declares radio link failure.
+    void handleFailedPreamble();
+
+    // Whether Msg3, or what was sent in its place, was not decoded and awaits retransmission.
+    bool isMsg3Nacked();
 
     void triggerRegularBsr();
     void checkBsrTimers();

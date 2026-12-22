@@ -23,6 +23,7 @@
 #include "simu5g/stack/mac/packet/LteMacPdu.h"
 #include "simu5g/stack/mac/packet/LteRac_m.h"
 #include "simu5g/stack/rlc/packet/LteRlcNewDataTag_m.h"
+#include "simu5g/stack/rrc/BearerManagement.h"
 
 namespace simu5g {
 
@@ -38,6 +39,7 @@ simsignal_t NtnNrMacUe::ntnHarqTxStallSignal_ = registerSignal("ntnHarqTxStall")
 simsignal_t NtnNrMacUe::ntnGrantHoldTimeSignal_ = registerSignal("ntnGrantHoldTime");
 simsignal_t NtnNrMacUe::ntnPendingGrantsSignal_ = registerSignal("ntnPendingGrants");
 simsignal_t NtnNrMacUe::ntnRacPreamblesSignal_ = registerSignal("ntnRacPreambles");
+simsignal_t NtnNrMacUe::ntnRacProblemSignal_ = registerSignal("ntnRacProblem");
 simsignal_t NtnNrMacUe::ntnBsrSentSignal_ = registerSignal("ntnBsrSent");
 simsignal_t NtnNrMacUe::ntnPaddingBsrSentSignal_ = registerSignal("ntnPaddingBsrSent");
 
@@ -71,9 +73,15 @@ void NtnNrMacUe::macHandleRac(cPacket *pkt)
     // Read before the parent deletes the packet.
     bool success = check_and_cast<inet::Packet *>(pkt)->peekAtFront<LteRac>()->getSuccess();
 
+    // The parent resets the count on any response and after the last attempt. The procedure
+    // ends with contention resolution instead, and what follows the last attempt is up to RRC.
+    unsigned int failedPreambles = currentRacTry_;
     NrMacUe::macHandleRac(pkt);
+    currentRacTry_ = failedPreambles;
 
-    if (success) {
+    if (!success)
+        handleFailedPreamble();
+    else {
         // The Msg3 grant travels with the response, so it is due now; the deadline only
         // matters if it never comes, and is replaced once it does.
         msg3Time_ = SIMTIME_ZERO;
@@ -81,13 +89,59 @@ void NtnNrMacUe::macHandleRac(cPacket *pkt)
     }
 }
 
+void NtnNrMacUe::handleFailedPreamble()
+{
+    // The report went out on another grant, so the procedure is not needed any more.
+    if (!regularBsrTriggered_)
+        return;
+
+    if (++currentRacTry_ < maxRacTryouts_)
+        return;
+
+    // TS 38.321 clause 5.1.4: PREAMBLE_TRANSMISSION_COUNTER = preambleTransMax + 1. RRC then
+    // declares radio link failure (TS 38.331 clause 5.3.10.3) in a separate event at this same
+    // time, and resets this MAC through deleteQueues().
+    EV_INFO << "NtnNrMacUe::handleFailedPreamble - UE " << nodeId_ << " random access problem after "
+            << currentRacTry_ << " preambles" << endl;
+    emit(ntnRacProblemSignal_, 1);
+    inet::getModuleFromPar<BearerManagement>(par("bearerManagementModule"), this)->scheduleRadioLinkFailure(cellId_, true);
+
+    regularBsrTriggered_ = false; // no further preamble in the meantime
+}
+
+bool NtnNrMacUe::isMsg3Nacked()
+{
+    // Nothing else is sent between Msg3 and contention resolution.
+    for (const auto& [carrierFrequency, buffers] : harqTxBuffers_) {
+        for (const auto& [destinationId, buffer] : buffers) {
+            for (unsigned int i = 0; i < buffer->getNumProcesses(); ++i) {
+                LteHarqProcessTx *process = buffer->getProcess(i);
+                if (process->hasReadyUnits() && process->getOldestUnitTxTime() >= msg3Time_)
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
 void NtnNrMacUe::checkRAC()
 {
     // While any inherited timer runs, the parent only decrements it and sends nothing.
     if (racBackoffTimer_ > 0 || raRespTimer_ > 0) {
+        bool waitingForResponse = raRespTimer_ > 0;
         NrMacUe::checkRAC();
+
+        // A response would have stopped the timer.
+        if (waitingForResponse && raRespTimer_ == 0) {
+            EV_INFO << "NtnNrMacUe::checkRAC - UE " << nodeId_ << " got no random access response" << endl;
+            handleFailedPreamble();
+        }
         return;
     }
+
+    // No random access is ongoing or needed: the next one counts from the start.
+    if (!regularBsrTriggered_ && contentionResolutionDeadline_ == SIMTIME_ZERO)
+        currentRacTry_ = 0;
 
     // TS 38.321 clause 5.4.5, NOTE 2: UL-SCH resources are available as soon as the MAC entity
     // has received a grant, even if it cannot be used yet, so nothing is requested. Grants for
@@ -107,6 +161,8 @@ void NtnNrMacUe::checkRAC()
         // The next Msg3 repeats the content of the lost one, report included.
         if (hasUplinkData())
             triggerRegularBsr();
+
+        handleFailedPreamble();
     }
 
     // Clauses 5.4.4 and 5.4.5: resources are requested for a Regular BSR only. There is no
@@ -252,6 +308,9 @@ void NtnNrMacUe::deleteQueues(MacNodeId nodeId)
     retxBsrExpiry_ = SIMTIME_ZERO;
     periodicBsrExpiry_ = SIMTIME_ZERO;
     contentionResolutionDeadline_ = SIMTIME_ZERO;
+    currentRacTry_ = 0;
+    racBackoffTimer_ = 0;
+    raRespTimer_ = 0;
 }
 
 void NtnNrMacUe::refreshNtnCounters()
@@ -331,9 +390,17 @@ void NtnNrMacUe::macHandleGrant(cPacket *pktAux)
             contentionResolutionDeadline_ = msg3Time_ + contentionResolutionWait_;
         }
         else if (NOW > msg3Time_) {
-            // Clause 5.1.5: Msg3 carried the C-RNTI, so a grant addressed to it afterwards
-            // resolves contention and completes the random access.
-            contentionResolutionDeadline_ = SIMTIME_ZERO;
+            if (isMsg3Nacked()) {
+                // The grant is for retransmitting Msg3, which restarts the timer.
+                msg3Time_ = std::max(activationTime, NOW);
+                contentionResolutionDeadline_ = msg3Time_ + contentionResolutionWait_;
+            }
+            else {
+                // Clause 5.1.5: Msg3 carried the C-RNTI, so a grant addressed to it for a new
+                // transmission resolves contention and completes the random access.
+                contentionResolutionDeadline_ = SIMTIME_ZERO;
+                currentRacTry_ = 0;
+            }
         }
     }
 

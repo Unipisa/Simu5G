@@ -102,6 +102,14 @@ access is ongoing (clauses 5.1.4, 5.1.5) or a grant is held that is not yet vali
 grant always uses MCS 0, because the gNodeB does not know yet whose preamble it answers. If
 contention resolution times out, the next preamble goes out without backoff.
 
+An attempt fails on a collision, when no response arrives, or when contention resolution times
+out. A grant for retransmitting Msg3 does not resolve contention but restarts its timer; the UE
+recognises it because Msg3 was NACKed. After `maxRacAttempts` failures (10) RRC declares radio
+link failure and both directions stop. The UE reconnects only if `rrc.bearerManagement.t311` is
+above zero, and then always succeeds after `t311 + t301`, even with the satellite below the
+horizon. With the default of zero, a UE that starts before its satellite rises never connects.
+`ntnRacProblem` counts these failures.
+
 **Note on buffer status reports.** Data arriving at an empty UE and `retxBSR-Timer` expiry
 trigger a Regular BSR; `periodicBSR-Timer` a Periodic one, which only uses a grant that comes
 anyway. `ntnPeriodicBsrTimer` must stay shorter than the round trip: grants come in bursts
@@ -255,5 +263,8 @@ anything needed to explain a run must be `EV_INFO` or a statistic)
   activation times for configured grants.
 - `Binder::initAndResetUlTransmissionInfo()` compares against a hardcoded `2 * TTI` (the LTE
   constant, not `ttiPeriod_`) -- a pre-existing numerology bug.
-- `maxRacTryouts_` bounds nothing: the exhaustion branch resets the counter and zeroes the
-  backoff, so a UE retries immediately and never stops after its satellite sets.
+- In the terrestrial MAC `maxRacTryouts_` bounds nothing: the exhaustion branch resets the
+  counter and zeroes the backoff, so a UE retries for ever. `NtnNrMacUe` does stop.
+- A LEO run with the satellite close to the horizon aborts in `NtnNrMacUe::macHandleGrant()`:
+  the round trip exceeds the cell bound, so grants arrive after their activation time (seen
+  with `LeoSat` starting at 14:00:20 UTC). `ntnGrantOffsetSlots = 40` avoids it there.

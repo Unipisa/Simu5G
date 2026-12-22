@@ -90,10 +90,13 @@ package simu5g.stack.mac;
 //       in one gNodeB slot.
 //
 //   maxRacAttempts is left at its inherited 10, the legal preambleTransMax
-//   value n10. Note it does not actually bound anything: the exhaustion branch
-//   in LteMacUe::macHandleRac() resets the counter and zeroes the backoff, so
-//   the UE retries immediately. That is a pre-existing gap, marked in the
-//   source with "TODO flush all buffers here".
+//   value n10. An attempt fails on a collision, when no response arrives, and
+//   when contention resolution times out; the count restarts only when a random
+//   access completes. After the last one a random access problem is indicated to
+//   RRC, which declares radio link failure (TS 38.321 clause 5.1.4, TS 38.331
+//   clause 5.3.10.3) and releases the link at both ends. The UE then stays
+//   disconnected, unless rrc.bearerManagement.t311 is set for it to re-establish.
+//   The inherited MAC restarts the count and retries for ever instead.
 //
 // The values are expressed in TIME and converted to slot counts against the
 // actual slot duration in NtnNrMacUe::refreshNtnCounters(). The inherited
@@ -188,6 +191,8 @@ module NtnNrMacUe extends NrMacUe
         // Msg3 (TS 38.321 clause 5.1.5), so it covers scheduling delay at the gNodeB only.
         double ntnRaContentionResolutionTimer @unit(s) = default(64ms);
 
+        string bearerManagementModule = default("^.rrc.bearerManagement"); // notified of random access problems
+
         // Distinguishes a HARQ stall from a RAC storm or RLC timeout, which otherwise
         // look identical from delivery counters alone. ntnHarqTxOccupancy is the level
         // (scales with the round trip while a process awaits feedback; the gNodeB's
@@ -201,6 +206,9 @@ module NtnNrMacUe extends NrMacUe
 
         @signal[ntnRacPreambles];
         @statistic[ntnRacPreambles](title="Random-access preambles sent"; unit=""; source="ntnRacPreambles"; record=count);
+
+        @signal[ntnRacProblem];
+        @statistic[ntnRacProblem](title="Random access problems indicated to RRC"; unit=""; source="ntnRacProblem"; record=count);
 
         @signal[ntnBsrSent];
         @statistic[ntnBsrSent](title="Buffer status reports sent"; unit=""; source="ntnBsrSent"; record=count);
