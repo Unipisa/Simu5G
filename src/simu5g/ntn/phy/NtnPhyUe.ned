@@ -18,6 +18,8 @@ import simu5g.stack.phy.PhyUe;
 // The NR PHY of a UE that can be served through a transparent satellite. The
 // frames for a cell of an ~NtnGNodeB leave towards the satellite of the cell,
 // and the frames that arrive from it are received over both hops of the path.
+// The UE measures the CSI-RS of the cell and reports the CQI, and sends the SRS
+// with the period that the cell tells (see ~NtnPhyGnb).
 // With a terrestrial cell it works as ~PhyUe.
 //
 simple NtnPhyUe extends PhyUe
@@ -26,6 +28,8 @@ simple NtnPhyUe extends PhyUe
         @class("NtnPhyUe");
         string ntnBinderModule = default("ntnBinder");
         string ntnAntennaModelModule = default("^.ntnAntennaModel"); // The antenna the UE uses on the service link
+
+        double targetBler = default(0.001); // Of the CQI that the UE reports; like the parameter of ~PhyEnb, which is that of the uplink
 
         // The propagation delay of the hop to the satellite: the parameters have the names,
         // the defaults and the meaning of those of ~NtnPhyBase, so that one assignment with

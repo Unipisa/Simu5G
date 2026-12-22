@@ -17,6 +17,7 @@
 #include "simu5g/ntn/phy/INtnRadioEndpoint.h"
 #include "simu5g/ntn/phy/NtnPropagationDelay.h"
 #include "simu5g/ntn/phy/antennamodel/IAntennaModel.h"
+#include "simu5g/ntn/phy/feedback/ReferenceSignals.h"
 #include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
 #include "simu5g/stack/phy/PhyUe.h"
 
@@ -38,12 +39,22 @@ class NtnPhyUe : public PhyUe, public INtnRadioEndpoint
     // when the frame from the satellite that is being handled left the gNodeB; -1 if none is
     simtime_t ntnFrameTransmissionTime_ = -1;
 
+    ReferenceSignalTimer srsTimer_;
+
   protected:
     void initialize(int stage) override;
 
     void sendUnicast(AirFrame *frame, simtime_t duration) override;
     void handleAirFrame(cMessage *msg) override;
     void frameAccepted(UserControlInfo *lteInfo) override;
+    bool interceptIncomingFrame(AirFrame *frame, UserControlInfo *lteInfo) override;
+    void handleSelfMessage(cMessage *msg) override;
+
+    virtual void handleCsiRs(AirFrame *frame, UserControlInfo *lteInfo);
+    virtual void sendSrs();
+
+    /** Sends a frame of the PHY's own to the serving cell. */
+    virtual void sendToServingCell(AirFrame *frame, LtePhyFrameType type, GHz carrierFrequency);
 
     /** The PHY of the given cell if it is served through a satellite; nullptr if it is terrestrial. */
     virtual NtnPhyGnb *findNtnCellPhy(MacNodeId cellId) const;
@@ -52,6 +63,7 @@ class NtnPhyUe : public PhyUe, public INtnRadioEndpoint
     /** The model of the service link while a frame from the satellite is handled, else the terrestrial one. */
     ChannelModelBase *getChannelModel(GHz carrierFreq = GHz(0.0)) override;
 
+    void changeServingNode(MacNodeId servingNodeId) override;
     double computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *lteInfo) override;
     void sendFeedback(LteFeedbackDoubleVector fbDl, LteFeedbackDoubleVector fbUl, FeedbackRequest req) override;
 

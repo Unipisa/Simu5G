@@ -45,7 +45,7 @@ class NtnPhyBase : public PhyBase, public INtnRadioEndpoint
     void handleSelfMessage(cMessage *msg) override;
 
     /** Whether the satellite measures the first hop of a frame, for the receiver of the second one. */
-    virtual bool isFirstHopMeasured(LtePhyFrameType type) const { return type == DATAPKT || type == BEACONPKT; }
+    virtual bool isFirstHopMeasured(LtePhyFrameType type) const { return type == DATAPKT || type == BEACONPKT || type == CSIRSPKT || type == SRSPKT; }
 
     /** Evaluates the hop over which the frame arrived, and writes in the frame what the next nodes need. */
     virtual void evaluateHop(NtnAirFrame *frame);

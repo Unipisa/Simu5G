@@ -19,6 +19,9 @@ import simu5g.stack.NrNicUe;
 // The NIC of a UE that can be served through a transparent satellite, on its NR
 // leg. The LTE leg is that of ~NrNicUe.
 //
+// The feedback generator of the NR leg serves the terrestrial cells only: in a
+// satellite cell the PHY reports the CQI (see ~NtnPhyUe).
+//
 module NtnNrNicUe extends NrNicUe
 {
     parameters:

@@ -5,8 +5,9 @@ path. In the same network a second UE of the same type is served by a terrestria
 Checked:
 - every frame, in both directions, arrives half a round trip after it was sent, plus its duration once;
 - the MAC is given the time the frame was sent as that of its reception, for the frames of a released link;
+- the CQI the gNodeB learns is at least half a round trip old, in both directions;
 - the UE measures the beacons over the satellite path;
-- traffic flows in the terrestrial cell, whose frames take no propagation delay;
+- traffic flows in both cells, and the frames of the terrestrial cell take no propagation delay;
 - frames that the gateway has not evaluated are an error for the gNodeB;
 - the satellite leaves the network with the frames of the cell in the air.
 
@@ -191,9 +192,15 @@ struct Counter : public cListener {
     void receiveSignal(cComponent *, simsignal_t, double, cObject *) override { count++; }
     void receiveSignal(cComponent *, simsignal_t, cObject *, cObject *) override { count++; }
 };
-Counter terrestrial;
+Counter downlink, uplink, terrestrial, sinrDl, sinrUl;
 simsignal_t received = registerSignal("cbrReceivedBytes");
+network->getModuleByPath("ue[0].app[0]")->subscribe(received, &downlink);
+network->getModuleByPath("server.app[1]")->subscribe(received, &uplink);
 network->getModuleByPath("terrestrialUe.app[0]")->subscribe(received, &terrestrial);
+cModule *receiver = network->getModuleByPath("ue[0].cellularNic.nrRadio.receiver");
+receiver->subscribe("measuredSinrDl", &sinrDl);
+receiver->subscribe("measuredSinrUl", &sinrUl);
+
 simtime_t halfRoundTrip = ntnBinder->getRoundTripDelay(MacNodeId(1), MacNodeId(2049)) / 2;
 c.near("half round trip", halfRoundTrip.dbl(), 0.2533, 0.0001);
 ue->expectedDelay = gnb->expectedDelay = halfRoundTrip;
@@ -207,13 +214,21 @@ auto check = [&] (const char *end, std::map<int, Arrivals>& arrivals, LtePhyFram
     c.near(what + "with another delay", a.badDelays, 0, 0);
     c.near(what + "with another time for the MAC", a.badMacTimes, 0, 0);
 };
-for (auto type : { BEACONPKT, HARQPKT, GRANTPKT, RACPKT })
+for (auto type : { DATAPKT, BEACONPKT, HARQPKT, GRANTPKT, RACPKT, CSIRSPKT })
     check("DL", ue->arrivals, type);
-for (auto type : { RACPKT })
+for (auto type : { DATAPKT, FEEDBACKPKT, HARQPKT, RACPKT, SRSPKT })
     check("UL", gnb->arrivals, type);
 
+// the UE sends its report as soon as it measures the CSI-RS, and the uplink is measured on the SRS
+expect("age of the downlink CQI", gnb->arrivals[FEEDBACKPKT].minAge >= halfRoundTrip);
+expect("age of the uplink CQI", gnb->arrivals[SRSPKT].minAge >= halfRoundTrip);
+c.near("one downlink measurement per CSI-RS", sinrDl.count, ue->arrivals[CSIRSPKT].count, 0);
+c.near("one uplink measurement per SRS", sinrUl.count, gnb->arrivals[SRSPKT].count, 0);
+c.near("CSI-RS, one every 10 ms", ue->arrivals[CSIRSPKT].count, (2.5 - 0.2543) / 0.01, 1);
 c.near("beacon RSRP", ue->beaconRsrp, -115, 35);
 
+expect("downlink traffic", downlink.count > 0);
+expect("uplink traffic", uplink.count > 0);
 expect("terrestrial traffic", terrestrial.count > 200);
 expect("terrestrial frames", terrestrialUe->terrestrialFrames > 0 && terrestrialUe->arrivals.empty());
 
@@ -226,8 +241,14 @@ int served = terrestrial.count;
 cModule *satellite = network->getSubmodule("satellite");
 satellite->callFinish();
 satellite->deleteModule();
+int relayed = downlink.count;
+wait(0.6);
+relayed = downlink.count - relayed;
+expect("the frames already relayed arrive, not the others", relayed <= 0.13 / 0.01 + 5);
+int last = downlink.count;
 expect("no association without the satellite", ntnBinder->getGnbAssociation(MacNodeId(1)) == nullptr);
-wait(1.2);
+wait(0.6);
+c.near("downlink traffic without the satellite", downlink.count, last, 0);
 expect("the terrestrial cell goes on", terrestrial.count > served + 100);
 c.summary();
 

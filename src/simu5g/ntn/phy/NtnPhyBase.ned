@@ -25,7 +25,8 @@ import simu5g.stack.phy.PhyBase;
 // satellite of the frame's cell, or to the UEs. The satellite measures the first
 // hop of a path and writes the SINR in the frame. The gateway combines it with
 // the second hop and decides, with the receiver of its own radio, whether an
-// uplink frame is received, for the gNodeB.
+// uplink frame is received, for the gNodeB. In the same way it measures the
+// reference signals of the UEs.
 //
 simple NtnPhyBase extends PhyBase
 {

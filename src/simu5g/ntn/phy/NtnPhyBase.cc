@@ -99,7 +99,7 @@ void NtnPhyBase::evaluateHop(NtnAirFrame *frame)
         throw cRuntimeError("Received %s frame of node %hu over the %s link, the wrong one for its direction",
                 phyFrameTypeToA(type).c_str(), num(info.getSourceId()), feederLink_ ? "feeder" : "service");
 
-    ChannelModelBase *channelModel = getChannelModel(info.getCarrierFrequency());
+    NtnStochasticChannelModel *channelModel = ntnRadioMedium_->getNtnChannelModel(info.getCarrierFrequency(), feederLink_);
     if (channelModel == nullptr)
         throw cRuntimeError("Cannot evaluate a hop of the satellite path: there is no channel model for the carrier at %g GHz", info.getCarrierFrequency().get());
 
@@ -108,11 +108,13 @@ void NtnPhyBase::evaluateHop(NtnAirFrame *frame)
             frame->setRelayHopSinrVector(channelModel->getSINR(this, frame, &info));
     }
     else if (type == DATAPKT) {
-        bool result = channelModel->isReceptionSuccessful(this, frame, &info);
+        bool result = channelModel->isReceptionSuccessful(this, frame, &info, {});
         (result ? numAirFrameReceived_ : numAirFrameNotReceived_)++;
         frame->setGatewayReceptionResultInfo(result);
         EV << "NtnPhyBase::evaluateHop - uplink frame of node " << info.getSourceId() << (result ? " RECEIVED" : " NOT RECEIVED") << endl;
     }
+    else if (type == SRSPKT)
+        frame->setEndToEndSinrVector(channelModel->getReceptionSinr(this, frame, &info));
 }
 
 void NtnPhyBase::handleUpperMessage(cMessage *msg)

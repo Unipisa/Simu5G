@@ -13,6 +13,7 @@
 #ifndef _NTNPHYGNB_H_
 #define _NTNPHYGNB_H_
 
+#include "simu5g/ntn/phy/feedback/ReferenceSignals.h"
 #include "simu5g/stack/phy/PhyEnb.h"
 
 namespace simu5g {
@@ -27,6 +28,7 @@ class NtnPhyGnb : public PhyEnb
   protected:
     cGate *ntnInGate_ = nullptr;
     cGate *ntnOutGate_ = nullptr;
+    ReferenceSignalTimer csiRsTimer_;
 
   protected:
     void initialize(int stage) override;
@@ -42,7 +44,16 @@ class NtnPhyGnb : public PhyEnb
     /** A frame from the NTN gateway. */
     virtual void handleNtnAirFrame(NtnAirFrame *frame);
 
+    void handleSelfMessage(cMessage *msg) override;
+    virtual void sendCsiRs();
+
+    bool handleControlPkt(UserControlInfo *lteinfo, AirFrame *frame) override;
+    virtual void handleSrs(UserControlInfo *lteinfo, NtnAirFrame *frame);
     void requestFeedback(UserControlInfo *lteinfo, AirFrame *frame, inet::Packet *pkt) override;
+
+  public:
+    /** How often the UEs of the cell send their SRS; zero if they do not. */
+    virtual simtime_t getSrsPeriod() const { return par("srsPeriod").intValue() * TTI; }
 };
 
 } // namespace simu5g

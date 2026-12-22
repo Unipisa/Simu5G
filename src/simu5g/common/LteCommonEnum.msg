@@ -189,6 +189,8 @@ enum LtePhyFrameType
     RACPKT = 6;
     D2DMODESWITCHPKT = 7;
     UNKNOWN_TYPE = 8;
+    CSIRSPKT = 9;    // reference signal a UE measures the downlink on (CSI-RS)
+    SRSPKT = 10;     // reference signal of a UE, to measure the uplink on (SRS)
 };
 
 // Node types on the Radio Access Network. Note that the LTE vs 5G (NR)

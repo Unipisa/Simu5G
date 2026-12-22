@@ -36,6 +36,7 @@ void NtnPhyUe::initialize(int stage)
         ntnAntennaModel_.reference(this, "ntnAntennaModelModule", true);
         ntnRadioMedium_ = check_and_cast<NtnRadioMedium *>(radioMedium_.get());
         propagationDelay_.initialize(this, GeographicReferenceSystemAccess().get());
+        srsTimer_.initialize(this, "srsTimer");
     }
 }
 
@@ -100,6 +101,64 @@ void NtnPhyUe::frameAccepted(UserControlInfo *lteInfo)
         lteInfo->setReceptionStartTime(ntnFrameTransmissionTime_);
 }
 
+bool NtnPhyUe::interceptIncomingFrame(AirFrame *frame, UserControlInfo *lteInfo)
+{
+    if (lteInfo->getFrameType() != CSIRSPKT)
+        return PhyUe::interceptIncomingFrame(frame, lteInfo);
+    handleCsiRs(frame, lteInfo);
+    delete lteInfo;
+    delete frame;
+    return true;
+}
+
+void NtnPhyUe::handleCsiRs(AirFrame *frame, UserControlInfo *lteInfo)
+{
+    GHz carrierFrequency = lteInfo->getCarrierFrequency();
+    std::vector<double> sinr = ntnRadioMedium_->getNtnChannelModel(carrierFrequency, false)->getReceptionSinr(this, frame, lteInfo);
+    ReferenceSignalMeasurement::emitMeasuredSinr(this, DL, carrierFrequency, sinr);
+
+    auto *report = new AirFrame("feedback_pkt");
+    report->encapsulate(ReferenceSignalMeasurement::createCqiReport(binder_, par("targetBler"), nodeId_, DL, sinr));
+    sendToServingCell(report, FEEDBACKPKT, carrierFrequency);
+}
+
+void NtnPhyUe::changeServingNode(MacNodeId servingNodeId)
+{
+    Enter_Method_Silent();
+    PhyUe::changeServingNode(servingNodeId);
+    srsTimer_.stop();
+    if (NtnPhyGnb *cellPhy = findNtnCellPhy(servingNodeId_))
+        srsTimer_.start(cellPhy->getSrsPeriod());
+}
+
+void NtnPhyUe::handleSelfMessage(cMessage *msg)
+{
+    if (srsTimer_.handleMessage(msg))
+        sendSrs();
+    else
+        PhyUe::handleSelfMessage(msg);
+}
+
+void NtnPhyUe::sendSrs()
+{
+    for (const auto& [carrierFrequency, channelModel] : channelModel_)
+        sendToServingCell(new AirFrame("srs"), SRSPKT, carrierFrequency);
+}
+
+void NtnPhyUe::sendToServingCell(AirFrame *frame, LtePhyFrameType type, GHz carrierFrequency)
+{
+    auto *info = new UserControlInfo();
+    info->setSourceId(nodeId_);
+    info->setDestId(servingNodeId_);
+    info->setFrameType(type);
+    info->setDirection(UL);
+    info->setTxPower(txPower_);
+    info->setCarrierFrequency(carrierFrequency);
+    frame->setControlInfo(info);
+    frame->setSchedulingPriority(airFramePriority_);
+    sendUnicast(frame, TTI);
+}
+
 ChannelModelBase *NtnPhyUe::getChannelModel(GHz carrierFreq)
 {
     ChannelModelBase *channelModel = PhyUe::getChannelModel(carrierFreq);
@@ -124,8 +183,8 @@ double NtnPhyUe::computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInf
 void NtnPhyUe::sendFeedback(LteFeedbackDoubleVector fbDl, LteFeedbackDoubleVector fbUl, FeedbackRequest req)
 {
     if (findNtnCellPhy(servingNodeId_) != nullptr) {
-        // it would have the gNodeB compute the CQI from the channel of the moment it arrives, without
-        // the age that a measurement has at the end of the satellite path
+        // The UE reports what it measures on the CSI-RS. A request would have the gNodeB compute the CQI
+        // from the channel of the moment it arrives, without the age a measurement has by then
         EV << "NtnPhyUe::sendFeedback - no feedback request to a cell served through a satellite" << endl;
         return;
     }

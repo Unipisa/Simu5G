@@ -27,7 +27,10 @@ void NtnPhyGnb::initialize(int stage)
     if (stage == inet::INITSTAGE_LOCAL) {
         ntnInGate_ = gate("ntnIn");
         ntnOutGate_ = gate("ntnOut");
+        csiRsTimer_.initialize(this, "csiRsTimer");
     }
+    else if (stage == INITSTAGE_SIMU5G_PHYSICAL_LAYER)
+        csiRsTimer_.start(par("csiRsPeriod").intValue() * TTI);
 }
 
 void NtnPhyGnb::handleMessage(cMessage *msg)
@@ -102,6 +105,59 @@ void NtnPhyGnb::handleNtnAirFrame(NtnAirFrame *frame)
     *(pkt->addTagIfAbsent<UserControlInfo>()) = *lteInfo;
     delete lteInfo;
     sendDecodedPacketUp(pkt, result);
+}
+
+void NtnPhyGnb::handleSelfMessage(cMessage *msg)
+{
+    if (csiRsTimer_.handleMessage(msg))
+        sendCsiRs();
+    else
+        PhyEnb::handleSelfMessage(msg);
+}
+
+void NtnPhyGnb::sendCsiRs()
+{
+    for (const auto& [carrierFrequency, channelModel] : channelModel_) {
+        auto *info = new UserControlInfo();
+        info->setSourceId(nodeId_);
+        info->setFrameType(CSIRSPKT);
+        info->setDirection(DL);
+        info->setTxPower(txPower_);
+        info->setCarrierFrequency(carrierFrequency);
+        info->setIsNr(isNr_);
+        auto *frame = new AirFrame("csiRs");
+        frame->setControlInfo(info);
+        frame->setSchedulingPriority(airFramePriority_);
+        sendToAttachedUes(frame, TTI);
+    }
+}
+
+bool NtnPhyGnb::handleControlPkt(UserControlInfo *lteinfo, AirFrame *frame)
+{
+    if (lteinfo->getFrameType() != SRSPKT)
+        return PhyEnb::handleControlPkt(lteinfo, frame);
+    handleSrs(lteinfo, check_and_cast<NtnAirFrame *>(frame));
+    return true;
+}
+
+void NtnPhyGnb::handleSrs(UserControlInfo *lteinfo, NtnAirFrame *frame)
+{
+    // the gateway has measured it
+    if (!frame->hasEndToEndSinr())
+        throw cRuntimeError("The NTN gateway has not measured the SRS of node %hu", num(lteinfo->getSourceId()));
+    std::vector<double> sinr = frame->getEndToEndSinrVector();
+    delete frame;
+
+    MacNodeId ueId = lteinfo->getSourceId();
+    IRadioEndpoint *ue = radioMedium_->getRadio(ueId);
+    ReferenceSignalMeasurement::emitMeasuredSinr(ue, UL, lteinfo->getCarrierFrequency(), sinr);
+    cellInfo_->setUePosition(ueId, ue->getCoord());    // for the location services
+
+    inet::Packet *report = ReferenceSignalMeasurement::createCqiReport(binder_, par("targetBler"), ueId, UL, sinr);
+    lteinfo->setFrameType(FEEDBACKPKT);
+    *(report->addTagIfAbsent<UserControlInfo>()) = *lteinfo;
+    delete lteinfo;
+    send(report, upperGateOut_);
 }
 
 void NtnPhyGnb::requestFeedback(UserControlInfo *lteinfo, AirFrame *frame, inet::Packet *pkt)
