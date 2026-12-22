@@ -780,6 +780,9 @@ MacNodeId Binder::allocateBackgroundUeIds(int count)
     Enter_Method_Silent();
     if (count < 0)
         throw cRuntimeError("Binder::allocateBackgroundUeIds(): invalid number of background UEs %d", count);
+    // the ids are consecutive: a block that would run into those of NTN gateways and satellites goes past them
+    if (nextBackgroundUeId_ <= NTN_GW_MIN_ID && nextBackgroundUeId_ + count > NTN_GW_MIN_ID)
+        nextBackgroundUeId_ = SAT_MAX_ID + 1;
     if (nextBackgroundUeId_ + count - 1 > UE_MAX_ID)
         throw cRuntimeError("Binder::allocateBackgroundUeIds(): no node ids left for %d more background UEs", count);
     MacNodeId first = MacNodeId(nextBackgroundUeId_);

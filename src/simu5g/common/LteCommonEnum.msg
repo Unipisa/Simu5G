@@ -194,6 +194,8 @@ enum RanNodeType
     NODEB  = 0; // eNodeB / gNodeB
     UE = 1; // UE
     UNKNOWN_NODE_TYPE  = 2;
+    SATELLITE_NODE = 3; // NTN satellite
+    NTN_GATEWAY_NODE = 4; // NTN ground gateway
 };
 
 

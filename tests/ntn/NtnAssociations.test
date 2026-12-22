@@ -1,0 +1,130 @@
+%description:
+NtnBinder: registration of gateways and satellites, association of gNodeBs with them, and the
+round-trip delays derived from it.
+
+The nodes are stubs whose radios have a position only. Expected delays: that of a cell is 4 times the
+slant range at the minimum elevation, 541.52 ms (GEO) and 25.78 ms (600 km) at 10 degrees, those of
+TR 38.821 up to its Earth radius; that of a UE at the gateway's place, 4 times the distance between
+the two positions of Wgs84Ecef.test.
+
+%includes:
+#include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "../../unit/lib/ChannelModelTestUtil.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+class StubPhy : public cSimpleModule, public unittest::StubEndpoint {};
+Define_Module(StubPhy);
+
+%file: harness.ned
+import simu5g.common.binder.Binder;
+import simu5g.ntn.binder.NtnBinder;
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+
+simple StubPhy {}
+module StubNic { submodules: phy: StubPhy; nrPhy: StubPhy; }
+module StubRelay { submodules: serviceNic: StubNic; feederNic: StubNic; }
+module StubGateway { submodules: feederNic: StubNic; }
+module StubNode { submodules: cellularNic: StubNic; }
+
+network Harness
+{
+    submodules:
+        binder: Binder;
+        ntnBinder: NtnBinder;
+        geoRef: GeographicReferenceSystem;
+        gnb[3]: StubNode;
+        ue: StubNode;
+        gateway[2]: StubGateway;
+        satellite[2]: StubRelay;
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+*.binder.printTrafficGeneratorConfig = false
+*.geoRef.referenceLatitude = 43.7deg
+*.geoRef.referenceLongitude = 10.4deg
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+auto throws = [] (auto f) { try { f(); } catch (cRuntimeError& e) { std::cout << "error: " << e.what() << std::endl; return true; } return false; };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
+auto *ntn = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+auto *geoRef = check_and_cast<GeographicReferenceSystem *>(network->getSubmodule("geoRef"));
+auto place = [&] (const char *path, double lat, double lon, double alt) {
+    check_and_cast<StubPhy *>(network->getModuleByPath(path))->coord = geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(lat), inet::deg(lon), inet::m(alt)));
+};
+
+const MacNodeId gnb1{1}, gnb2{2}, gnb3{3}, ue{2049}, gw1{16384}, gw2{16385}, sat1{17408}, sat2{17409};
+binder->registerNode(gnb1, network->getSubmodule("gnb", 0), NODEB, true);
+binder->registerNode(gnb2, network->getSubmodule("gnb", 1), NODEB, true);
+binder->registerNode(gnb3, network->getSubmodule("gnb", 2), NODEB, true);
+binder->registerNode(ue, network->getSubmodule("ue"), UE, true);
+cModule *gateway1 = network->getSubmodule("gateway", 0), *satellite1 = network->getSubmodule("satellite", 0);
+
+// Registration
+expect("satellite id out of range", throws([&] { ntn->registerSatellite(gw1, satellite1); }));
+expect("gateway id out of range", throws([&] { ntn->registerNtnGateway(ue, gateway1); }));
+ntn->registerNtnGateway(gw1, gateway1);
+ntn->registerNtnGateway(gw2, network->getSubmodule("gateway", 1));
+ntn->registerSatellite(sat1, satellite1);
+expect("id already occupied", throws([&] { ntn->registerSatellite(sat1, satellite1); }));
+expect("association with a satellite that is not registered", throws([&] { ntn->setGnbAssociation(gnb1, gw1, sat2, 10, 100e3); }));
+expect("satellite and gateway swapped", throws([&] { ntn->setGnbAssociation(gnb1, sat1, gw1, 10, 100e3); }));
+expect("association of a UE", throws([&] { ntn->setGnbAssociation(ue, gw1, sat1, 10, 100e3); }));
+expect("association of a gNodeB that is not registered", throws([&] { ntn->setGnbAssociation(MacNodeId(9), gw1, sat1, 10, 100e3); }));
+ntn->registerSatellite(sat2, network->getSubmodule("satellite", 1));
+expect("registered module", ntn->getRelayNode(gw1) == gateway1 && ntn->getRelayNode(sat1) == satellite1 && ntn->getRelayNode(MacNodeId(17410)) == nullptr);
+
+// Associations: two gNodeBs share a gateway and a satellite
+expect("no association", throws([&] { ntn->getSatelliteOfGateway(gw1); }) && ntn->getGnbAssociation(gnb1) == nullptr);
+ntn->setGnbAssociation(gnb1, gw1, sat1, 10, 100e3);
+ntn->setGnbAssociation(gnb2, gw1, sat1, 90, 100e3);
+expect("association", ntn->getGnbAssociation(gnb1)->ntnGatewayId == gw1 && ntn->getGnbAssociation(gnb1)->satelliteId == sat1 && ntn->getGnbAssociation(gnb1)->minElevation == 10);
+expect("shared gateway and satellite", ntn->getSatelliteOfGateway(gw1) == sat1 && ntn->getGatewayOfSatellite(sat1) == gw1);
+
+// Conflicting associations: one gateway with two satellites, one satellite with two gateways
+ntn->setGnbAssociation(gnb2, gw1, sat2, 90, 100e3);
+expect("gateway with two satellites", throws([&] { ntn->getSatelliteOfGateway(gw1); }) && ntn->getGatewayOfSatellite(sat2) == gw1);
+ntn->setGnbAssociation(gnb2, gw2, sat1, 90, 100e3);
+expect("satellite with two gateways", throws([&] { ntn->getGatewayOfSatellite(sat1); }) && ntn->getSatelliteOfGateway(gw2) == sat1);
+ntn->setGnbAssociation(gnb2, gw1, sat1, 90, 100e3);
+expect("conflict solved", ntn->getSatelliteOfGateway(gw1) == sat1 && ntn->getGatewayOfSatellite(sat1) == gw1);
+
+// Round-trip delays, in ms
+expect("satellite without a position", throws([&] { ntn->getCellRoundTripDelay(gnb1); }));
+place("satellite[0].serviceNic.phy", 0, 25, 35786e3);
+place("satellite[0].feederNic.phy", 0, 25, 35786e3);
+place("satellite[1].serviceNic.phy", 43.7, 10.4, 600e3);
+place("gateway[0].feederNic.phy", 43.7, 10.4, 0);
+place("ue.cellularNic.nrPhy", 43.7, 10.4, 0);
+c.near("GEO cell", ntn->getCellRoundTripDelay(gnb1).dbl() * 1e3, 541.52261, 1e-4);
+c.near("GEO cell, satellite at the zenith", ntn->getCellRoundTripDelay(gnb2).dbl() * 1e3, 4 * 35786e3 / 299792458 * 1e3, 1e-4);
+c.near("UE of the GEO cell", ntn->getRoundTripDelay(gnb1, ue).dbl() * 1e3, 506.572386, 1e-5);
+ntn->setGnbAssociation(gnb1, gw1, sat2, 10, 100e3);
+c.near("the same cell, moved to a 600 km satellite", ntn->getCellRoundTripDelay(gnb1).dbl() * 1e3, 25.781257, 1e-4);
+expect("terrestrial cell", ntn->getCellRoundTripDelay(gnb3) == 0 && ntn->getRoundTripDelay(gnb3, ue) == 0);
+
+// Nodes that leave
+binder->emit(Binder::nodeUnregisteredSignal_, (intval_t)num(gnb2));
+expect("gNodeB left", ntn->getGnbAssociation(gnb2) == nullptr && ntn->getCellRoundTripDelay(gnb2) == 0 && ntn->getGnbAssociation(gnb1) != nullptr);
+expect("wrong type", throws([&] { ntn->unregisterNtnGateway(sat2); }));
+ntn->unregisterSatellite(sat2);
+expect("satellite left", ntn->getRelayNode(sat2) == nullptr && ntn->getGnbAssociation(gnb1) == nullptr && ntn->getCellRoundTripDelay(gnb1) == 0);
+expect("already left", throws([&] { ntn->unregisterSatellite(sat2); }));
+c.summary();
+
+%contains: stdout
+checks=24 failures=0
