@@ -1,0 +1,70 @@
+%description:
+Gains of the satellite, gateway and VSAT antennas with their default parameters.
+
+On boresight they must give the values these parameters were derived from: the satellite antenna gains
+of TR 38.821 tables 6.1.1.1-1 and 6.1.1.1-2, the VSAT gains of table 6.1.1.1-3, and the EIRP of 90 dBW
+of the gateway. Off boresight the pattern is that of a circular aperture, 4 |J1(x)/x|^2: 3 dB down at
+x = 1.6163.
+
+%includes:
+#include <cmath>
+#include "simu5g/ntn/phy/antennamodel/IAntennaModel.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+%file: harness.ned
+import simu5g.ntn.phy.antennamodel.*;
+
+network Harness
+{
+    submodules:
+        geoS: GeoNtnPlatformAntennaModel { frequencyBand = "S"; }
+        geoKa: GeoNtnPlatformAntennaModel { frequencyBand = "KA"; }
+        leo1200S: Leo1200NtnPlatformAntennaModel { frequencyBand = "S"; }
+        leo600S: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; }
+        leo600Ka: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; }
+        gateway: GatewayAntennaModel;
+        vsat: VSATAntennaModel;
+        isotropic: IsotropicAntennaModel;
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto antenna = [&] (const char *name) { return check_and_cast<IAntennaModel *>(getSimulation()->getSystemModule()->getSubmodule(name)); };
+auto throws = [] (auto f) { try { f(); } catch (cRuntimeError& e) { std::cout << "error: " << e.what() << std::endl; return true; } return false; };
+
+c.near("GEO S tx", antenna("geoS")->computeTxGain(0, 2e9), 51, 0.05);
+c.near("GEO S rx", antenna("geoS")->computeRxGain(0, 2e9), 51, 0.05);
+c.near("GEO Ka tx", antenna("geoKa")->computeTxGain(0, 20e9), 58.5, 0.05);
+c.near("GEO Ka rx", antenna("geoKa")->computeRxGain(0, 30e9), 58.5, 0.05);
+c.near("LEO 1200 S tx", antenna("leo1200S")->computeTxGain(0, 2e9), 30, 0.05);
+c.near("LEO 600 S tx", antenna("leo600S")->computeTxGain(0, 2e9), 30, 0.05);
+c.near("LEO 600 Ka tx", antenna("leo600Ka")->computeTxGain(0, 20e9), 38.5, 0.05);
+c.near("LEO 600 Ka rx", antenna("leo600Ka")->computeRxGain(0, 30e9), 38.5, 0.05);
+IAntennaModel *gateway = antenna("gateway"), *vsat = antenna("vsat");
+c.near("gateway EIRP, dBm", gateway->getTxPower() - gateway->getTxFeederLoss() + gateway->computeTxGain(0, 27e9), 120, 0.05);
+c.near("VSAT tx", vsat->computeTxGain(0, 30e9), 43.2, 0.15);
+c.near("VSAT rx", vsat->computeRxGain(0, 20e9), 39.7, 0.15);
+c.near("isotropic", antenna("isotropic")->computeTxGain(30, 2e9), 0, 0);
+
+// half-power angle of an aperture of the given diameter, in degrees
+auto halfPower = [] (double diameter, double f) { return std::asin(1.61634 / (M_PI * diameter * f / 299792458)) * 180 / M_PI; };
+c.near("GEO S, half power", antenna("geoS")->computeTxGain(halfPower(22, 2e9), 2e9) - antenna("geoS")->computeTxGain(0, 2e9), -3.0103, 1e-3);
+c.near("VSAT, half power", vsat->computeTxGain(halfPower(0.6, 30e9), 30e9) - vsat->computeTxGain(0, 30e9), -3.0103, 1e-3);
+c.near("angle behind the aperture", throws([&] { gateway->computeTxGain(120, 27e9); }), 1, 0);
+c.near("noise of 1 MHz at 290 K, dBm", vsat->getThermalNoise(1e6), -113.975, 1e-3);
+c.summary();
+
+%contains: stdout
+checks=16 failures=0

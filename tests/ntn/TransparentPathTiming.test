@@ -1,0 +1,268 @@
+%description:
+When a frame crosses a transparent satellite path: it is received d1/c + d2/c + duration after it was
+sent, in both directions, as the satellite relays it while it is still arriving.
+
+The nodes are stub PHYs on real radios. The UE and the satellite are at the same coordinates, 600 km
+apart; the gateway is some 200 km away. The expected delays of the two hops, 2.001384571 and
+2.111306966 ms, were computed from the WGS84 ellipsoid independently of the code.
+
+Also checked: what the medium keeps of these transmissions, a satellite that stores the frames, a
+delayed transmission of the common radio to several receivers, and the errors of the delay.
+
+%includes:
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "simu5g/ntn/phy/NtnPropagationDelay.h"
+#include "simu5g/ntn/phy/packet/NtnAirFrame_m.h"
+#include "simu5g/stack/phy/radio/CellularRadio.h"
+#include "simu5g/stack/phy/radio/RadioTransmissionRequest.h"
+#include "../../unit/lib/ChannelModelTestUtil.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+class StubPhy : public cSimpleModule, public unittest::StubEndpoint
+{
+  public:
+    NtnPropagationDelay propagationDelay;
+    StubPhy *next = nullptr;            // where to relay the received frames
+    std::vector<simtime_t> receptions;
+    NtnAirFrame *lastFrame = nullptr;
+
+    ~StubPhy() { delete lastFrame; }
+
+    void initialize() override
+    {
+        check_and_cast<CellularRadio *>(getParentModule()->getSubmodule("radio"))->setEndpoint(this);
+        propagationDelay.initialize(this, GeographicReferenceSystemAccess().get());
+    }
+
+    RadioTransmissionRequest *request(simtime_t delay, simtime_t duration, const std::vector<StubPhy *>& receivers)
+    {
+        auto request = new RadioTransmissionRequest();
+        request->sender = this;
+        request->propagationDelay = delay;
+        request->duration = duration;
+        for (auto receiver : receivers)
+            request->targets.push_back(receiver->getParentModule()->gate("radioIn"));
+        request->copyPerTarget = receivers.size() > 1;
+        return request;
+    }
+
+    void sendOverHop(NtnAirFrame *frame, StubPhy *receiver)
+    {
+        simtime_t delay = propagationDelay.computeHopDelay(coord, receiver->coord, nodeId, receiver->nodeId);
+        frame->setControlInfo(request(delay, frame->getTransmissionDuration(), { receiver }));
+        send(frame, "radioOut");
+    }
+
+    // A new data frame of 1 ms
+    NtnAirFrame *createFrame()
+    {
+        UserControlInfo info;
+        info.setSourceId(nodeId);
+        info.setFrameType(DATAPKT);
+        info.setDirection(UL);
+        info.setCarrierFrequency(GHz(2));
+        auto frame = new NtnAirFrame("frame");
+        frame->setAdditionalInfo(info);
+        frame->setOriginalTransmissionTime(simTime());
+        frame->setTransmissionDuration(SimTime(1, SIMTIME_MS));
+        return frame;
+    }
+
+    void originate(StubPhy *receiver)
+    {
+        Enter_Method("originate");
+        sendOverHop(createFrame(), receiver);
+    }
+
+    void originateDelayed(simtime_t delay, const std::vector<StubPhy *>& receivers)
+    {
+        Enter_Method("originateDelayed");
+        auto frame = createFrame();
+        frame->setControlInfo(request(delay, frame->getTransmissionDuration(), receivers));
+        send(frame, "radioOut");
+    }
+
+    void handleMessage(cMessage *msg) override
+    {
+        auto frame = check_and_cast<NtnAirFrame *>(msg);
+        receptions.push_back(simTime());
+        if (next != nullptr)
+            sendOverHop(frame, next);
+        else {
+            delete lastFrame;
+            lastFrame = frame;
+        }
+    }
+};
+Define_Module(StubPhy);
+
+%file: harness.ned
+import simu5g.common.binder.Binder;
+import simu5g.common.carrierAggregation.CarrierAggregation;
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+import simu5g.ntn.phy.radio.NtnRadio;
+import simu5g.stack.phy.medium.CellularRadioMedium;
+import simu5g.stack.phy.radio.CellularAntenna;
+import simu5g.stack.phy.radio.CellularRadio;
+
+simple StubPhy
+{
+    parameters:
+        bool useGeometricPropagationDelay @mutable = default(true);
+        double maxHopPropagationDelay @unit(s) @mutable = default(150ms);
+        double propagationDelayReportThreshold @unit(s) = default(0.1ms);
+        @signal[ntnHopPropagationDelay];
+        @signal[ntnHopSlantRange];
+    gates:
+        input radioIn;
+        output radioOut;
+}
+
+module TerrestrialNode
+{
+    gates:
+        input radioIn @directIn;
+    submodules:
+        antenna: CellularAntenna;
+        radio: CellularRadio;
+        phy: StubPhy;
+    connections:
+        radioIn --> radio.radioIn;
+        radio.upperLayerOut --> phy.radioIn;
+        radio.upperLayerIn <-- phy.radioOut;
+}
+
+module RelayNode
+{
+    gates:
+        input radioIn @directIn;
+    submodules:
+        antenna: CellularAntenna;
+        radio: NtnRadio;
+        phy: StubPhy;
+    connections:
+        radioIn --> radio.radioIn;
+        radio.upperLayerOut --> phy.radioIn;
+        radio.upperLayerIn <-- phy.radioOut;
+}
+
+network Harness
+{
+    submodules:
+        binder: Binder;
+        radioMedium: CellularRadioMedium;
+        carrierAggregation: CarrierAggregation;
+        geoRef: GeographicReferenceSystem;
+        ue[2]: TerrestrialNode;
+        gateway: RelayNode;
+        satellite: RelayNode;
+        storingSatellite: RelayNode;
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+*.binder.printTrafficGeneratorConfig = false
+*.geoRef.referenceLatitude = 43.7deg
+*.geoRef.referenceLongitude = 10.4deg
+*.carrierAggregation.numComponentCarriers = 1
+*.carrierAggregation.componentCarrier[0].carrierFrequency = 2GHz
+*.carrierAggregation.componentCarrier[0].numResourceBlocks = 4
+**.cellInfoModule = ""
+*.satellite.radio.transparentRelay = true
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+auto throws = [] (auto f) { try { f(); } catch (cRuntimeError& e) { std::cout << "error: " << e.what() << std::endl; return true; } return false; };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *medium = check_and_cast<CellularRadioMedium *>(network->getSubmodule("radioMedium"));
+auto *geoRef = check_and_cast<GeographicReferenceSystem *>(network->getSubmodule("geoRef"));
+auto phyAt = [&] (const char *path, int id, double lat, double lon, double alt) {
+    auto *phy = check_and_cast<StubPhy *>(network->getModuleByPath(path));
+    phy->nodeId = MacNodeId(id);
+    phy->coord = geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(lat), inet::deg(lon), inet::m(alt)));
+    return phy;
+};
+StubPhy *ue = phyAt("ue[0].phy", 2049, 43.7, 10.4, 0), *ue2 = phyAt("ue[1].phy", 2050, 43.7, 10.4, 0);
+StubPhy *gateway = phyAt("gateway.phy", 30720, 45, 12, 0);
+StubPhy *satellite = phyAt("satellite.phy", 31744, 43.7, 10.4, 600e3), *storing = phyAt("storingSatellite.phy", 31745, 43.7, 10.4, 600e3);
+
+const double d1 = 2.001384571, d2 = 2.111306966, duration = 1, tolerance = 1e-6;  // ms
+auto ms = [] (simtime_t t) { return t.dbl() * 1e3; };
+auto keptByMedium = [&] { return (double)medium->getDataTransmissionsDuring(GHz(2), 0, 1).size(); };
+
+// Uplink, from the start of a slot
+wait(0.010);
+satellite->next = gateway;
+simtime_t start = simTime();
+ue->originate(satellite);
+wait(0.0104 - 0.0100);
+c.near("the medium keeps the transmission of the UE", keptByMedium(), 1, 0);
+wait(0.010);
+c.near("UL: reaches the satellite's PHY", ms(satellite->receptions.at(0) - start), d1, tolerance);
+c.near("UL: reaches the gateway's PHY", ms(gateway->receptions.at(0) - start), d1 + d2 + duration, tolerance);
+expect("UL: received once", satellite->receptions.size() == 1 && gateway->receptions.size() == 1);
+c.near("UL: original transmission time", ms(gateway->lastFrame->getOriginalTransmissionTime() - start), 0, 0);
+c.near("UL: start of the reception", ms(gateway->lastFrame->getReceptionStartTime() - start), d1 + d2, tolerance);
+c.near("UL: start position of the second hop", gateway->lastFrame->getStartPosition(), satellite->coord, 0);
+c.near("UL: arrival position of the second hop", gateway->lastFrame->getArrivalPosition(), gateway->coord, 0);
+
+// Downlink, from an instant that is not the start of a slot
+satellite->next = ue;
+start = simTime();
+expect("off the slot grid", start.raw() % SimTime(1, SIMTIME_MS).raw() != 0);
+gateway->originate(satellite);
+wait(0.0022);
+c.near("the medium keeps neither relayed transmission", keptByMedium(), 1, 0);
+wait(0.010);
+c.near("DL: reaches the satellite's PHY", ms(satellite->receptions.at(1) - start), d2, tolerance);
+c.near("DL: reaches the UE's PHY", ms(ue->receptions.at(0) - start), d2 + d1 + duration, tolerance);
+
+// A satellite that stores the frame spends its duration on both hops
+storing->next = ue;
+start = simTime();
+gateway->originate(storing);
+wait(0.010);
+c.near("storing satellite: reaches its PHY", ms(storing->receptions.at(0) - start), d2 + duration, tolerance);
+c.near("storing satellite: reaches the UE's PHY", ms(ue->receptions.at(1) - start), d2 + d1 + 2 * duration, tolerance);
+
+// The common radio: no delay unless asked for, and the same one for every copy
+wait((SimTime(100, SIMTIME_MS) - simTime()).dbl());
+start = simTime();
+ue->originateDelayed(0, { ue2 });
+wait(0.010);
+c.near("no delay", ms(ue2->receptions.at(0) - start), duration, 0);
+start = simTime();
+size_t received = gateway->receptions.size();
+ue->originateDelayed(SimTime(3, SIMTIME_MS), { ue2, gateway });
+wait(0.010);
+c.near("first delayed copy", ms(ue2->receptions.at(1) - start), 3 + duration, 0);
+c.near("second delayed copy", ms(gateway->receptions.at(received) - start), 3 + duration, 0);
+
+// The delay itself
+auto hopDelay = [&] (StubPhy *tx, StubPhy *rx) { return tx->propagationDelay.computeHopDelay(tx->coord, rx->coord, tx->nodeId, rx->nodeId); };
+expect("same delay in both directions", hopDelay(ue, satellite) == hopDelay(satellite, ue));
+expect("co-located radios", throws([&] { hopDelay(ue, ue2); }));
+StubPhy *geo = phyAt("satellite.phy", 31744, 0, 25, 35786e3);
+c.near("GEO hop", ms(hopDelay(ue, geo)), 506.572386 / 4, 1e-5);
+ue->par("maxHopPropagationDelay") = 0.1;
+ue->propagationDelay.initialize(ue, geoRef);
+expect("above the largest delay accepted", throws([&] { hopDelay(ue, geo); }));
+ue->par("useGeometricPropagationDelay") = false;
+ue->propagationDelay.initialize(ue, geoRef);
+expect("disabled", hopDelay(ue, geo) == 0);
+expect("no reference system", throws([&] { ue->propagationDelay.initialize(ue, nullptr); }));
+c.summary();
+
+%contains: stdout
+checks=27 failures=0

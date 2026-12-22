@@ -80,12 +80,12 @@ void CellularRadio::transmit(AirFrame *frame)
         radioMedium_->sendToNeighbors(request->sender, this, frame, request->duration);
     else if (request->copyPerTarget) {
         for (cGate *target : request->targets)
-            sendDirect(frame->dup(), 0, request->duration, target);
+            sendDirect(frame->dup(), request->propagationDelay, request->duration, target);
         delete frame;
     }
     else {
         ASSERT(request->targets.size() == 1);
-        sendDirect(frame, 0, request->duration, request->targets.front());
+        sendDirect(frame, request->propagationDelay, request->duration, request->targets.front());
     }
     // the transmission ends with an event of its own at the transmitter, as INET's radio schedules one
     scheduleAfter(request->duration, new cMessage("transmissionTimer"));

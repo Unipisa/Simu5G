@@ -45,6 +45,8 @@ class RadioTransmissionRequest : public cObject
     MacCellId cellId = NODEID_NONE;
     /** How long the transmission lasts. */
     simtime_t duration;
+    /** How long the frame takes to reach the targets; a broadcast is received with no delay. */
+    simtime_t propagationDelay = SIMTIME_ZERO;
 };
 
 } // namespace simu5g
