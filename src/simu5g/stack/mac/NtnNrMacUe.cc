@@ -87,6 +87,10 @@ void NtnNrMacUe::macHandleRac(cPacket *pkt)
     NrMacUe::macHandleRac(pkt);
     currentRacTry_ = failedPreambles;
 
+    // TS 38.321 clause 5.1.4: the response window ends with the response. The parent lets it
+    // run out, which here would delay the next preamble by up to a round trip.
+    raRespTimer_ = 0;
+
     if (!success)
         handleFailedPreamble();
     else {
