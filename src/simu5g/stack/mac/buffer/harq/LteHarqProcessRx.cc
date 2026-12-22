@@ -150,7 +150,7 @@ Packet *LteHarqProcessRx::createFeedback(Codeword cw)
 
 bool LteHarqProcessRx::isFeedbackEnabledFor(Direction dir) const
 {
-    return macOwner_->par(dir == UL ? "harqFeedbackEnabledUl" : "harqFeedbackEnabledDl").boolValue();
+    return macOwner_->isHarqFeedbackEnabled(dir, acid_);
 }
 
 bool LteHarqProcessRx::isCorrect(Codeword cw)

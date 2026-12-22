@@ -27,6 +27,13 @@ module NtnNrMacGnb extends NrMacGnb
     parameters:
         @class("NtnNrMacGnb");
 
+        // Processes without feedback, e.g. "1-31" or "0,4-7"; the others have it. They have an
+        // effect only when harqFeedbackEnabledDl/Ul, which covers all processes at once, is true.
+        // TS 38.331 calls them downlinkHARQ-FeedbackDisabled and uplinkHARQ-Mode (mode B). Must
+        // match at the gNodeB and at the UE. See ~NtnNrMacUe for how to choose.
+        string ntnDownlinkHarqFeedbackDisabled = default("");
+        string ntnUplinkHarqModeB = default("");
+
         @signal[ntnHarqRxOccupancy];
         @statistic[ntnHarqRxOccupancy](title="Uplink transport blocks in the HARQ evaluation window at the gNodeB"; unit=""; source="ntnHarqRxOccupancy"; record=mean,max);
 

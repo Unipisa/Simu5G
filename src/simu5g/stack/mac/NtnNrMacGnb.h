@@ -16,6 +16,7 @@
 #include <set>
 
 #include "simu5g/stack/mac/NrMacGnb.h"
+#include "simu5g/stack/mac/buffer/harq/NtnHarqBufferTx.h"
 
 namespace simu5g {
 
@@ -36,7 +37,14 @@ class NtnNrMacGnb : public NrMacGnb
     long ntnGrantOffsetSlotsFor(inet::GHz carrierFrequency);
     int64_t ntnTargetSlotFor(inet::GHz carrierFrequency);
 
+    bool isHarqFeedbackEnabled(Direction dir, unsigned char acid) const override
+    {
+        return harqFeedbackConfig_.isFeedbackEnabled(dir, acid);
+    }
+
   protected:
+    NtnHarqFeedbackConfig harqFeedbackConfig_;
+
     // Uplink transport blocks inside the HARQ decode window (fixed budget, not
     // RTT-scale). ~NtnNrMacUe measures the transmit-side occupancy that does scale.
     static omnetpp::simsignal_t ntnHarqRxOccupancySignal_;
@@ -53,7 +61,11 @@ class NtnNrMacGnb : public NrMacGnb
     // per UE by MAC CE after access.
     std::set<MacNodeId> ntnHeardFrom_;
 
+    void initialize(int stage) override;
     void handleSelfMessage() override;
+
+    // Picks the kind of HARQ process the PDU of this connection should take.
+    void macPduMake(MacCid cid) override;
     void sendLowerPackets(omnetpp::cPacket *pkt) override;
     void macPduUnmake(omnetpp::cPacket *pkt) override;
     void sendGrants(std::map<inet::GHz, LteMacScheduleList> *scheduleList) override;

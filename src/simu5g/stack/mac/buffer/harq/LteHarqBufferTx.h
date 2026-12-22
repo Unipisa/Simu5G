@@ -131,7 +131,7 @@ class LteHarqBufferTx : noncopyable
      *
      * @return  a list of acid and their units  to be used for transmission
      */
-    UnitList firstAvailable();
+    virtual UnitList firstAvailable();
 
     /*
      * Returns a pair with the specified H-ARQ process id and a list of its empty units to be used for transmission.

@@ -96,6 +96,39 @@ int64_t NtnNrMacGnb::ntnTargetSlotFor(GHz carrierFrequency)
     return currentSlot + ntnGrantOffsetSlotsFor(carrierFrequency);
 }
 
+void NtnNrMacGnb::initialize(int stage)
+{
+    NrMacGnb::initialize(stage);
+
+    if (stage == inet::INITSTAGE_LOCAL)
+        harqFeedbackConfig_.read(this, harqProcesses_);
+}
+
+void NtnNrMacGnb::macPduMake(MacCid cid)
+{
+    auto descriptor = connDescOut_.find(cid);
+    if (descriptor != connDescOut_.end()) {
+        // RLC AM recovers losses by itself; anything else needs retransmissions here.
+        bool feedbackPreferred = descriptor->second.flowInfo.getRlcType() != AM;
+        MacNodeId destinationId = cid.getNodeId();
+
+        for (const auto& [carrierFrequency, connections] : *scheduleListDl_) {
+            // Keys are ordered by connection, then codeword.
+            auto scheduled = connections.lower_bound({cid, 0});
+            if (scheduled == connections.end() || scheduled->first.first != cid)
+                continue;
+
+            auto& buffer = harqTxBuffers_[carrierFrequency][destinationId];
+            if (buffer == nullptr)
+                buffer = createNtnHarqBufferTx(binder_, this, binder_->getMacFromMacNodeId(destinationId), DL, carrierFrequency);
+
+            check_and_cast<NtnHarqBufferTx *>(buffer)->setFeedbackPreferred(feedbackPreferred);
+        }
+    }
+
+    NrMacGnb::macPduMake(cid);
+}
+
 void NtnNrMacGnb::handleSelfMessage()
 {
     refreshNtnGrantTiming();

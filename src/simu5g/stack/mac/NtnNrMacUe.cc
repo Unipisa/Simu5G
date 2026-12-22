@@ -43,6 +43,14 @@ simsignal_t NtnNrMacUe::ntnRacProblemSignal_ = registerSignal("ntnRacProblem");
 simsignal_t NtnNrMacUe::ntnBsrSentSignal_ = registerSignal("ntnBsrSent");
 simsignal_t NtnNrMacUe::ntnPaddingBsrSentSignal_ = registerSignal("ntnPaddingBsrSent");
 
+void NtnNrMacUe::initialize(int stage)
+{
+    NrMacUe::initialize(stage);
+
+    if (stage == inet::INITSTAGE_LOCAL)
+        harqFeedbackConfig_.read(this, harqProcesses_);
+}
+
 void NtnNrMacUe::handleSelfMessage()
 {
     // Refreshed here rather than in initialize(). The counters are derived from the cell's
@@ -266,14 +274,45 @@ bool NtnNrMacUe::addBsrInPadding()
     return false;
 }
 
+bool NtnNrMacUe::prepareHarqBuffers()
+{
+    bool processFree = true;
+
+    for (const auto& [carrierFrequency, connections] : scheduleList_) {
+        if (connections->empty())
+            continue;
+
+        // One grant, hence one PDU, per carrier. RLC AM recovers losses by itself; anything else
+        // needs retransmissions here, and so does Msg3, which carries the report the gNodeB waits
+        // for. This plays the role of TS 38.331 allowedHARQ-mode.
+        bool feedbackPreferred = contentionResolutionDeadline_ > SIMTIME_ZERO;
+        for (const auto& [connection, sdus] : *connections) {
+            auto descriptor = connDescOut_.find(connection.first);
+            if (descriptor != connDescOut_.end() && descriptor->second.flowInfo.getRlcType() != AM)
+                feedbackPreferred = true;
+        }
+
+        MacNodeId destinationId = connections->begin()->first.first.getNodeId();
+        auto& buffer = harqTxBuffers_[carrierFrequency][destinationId];
+        if (buffer == nullptr)
+            buffer = createNtnHarqBufferTx(binder_, this, binder_->getMacFromMacNodeId(destinationId), UL, carrierFrequency);
+
+        auto ntnBuffer = check_and_cast<NtnHarqBufferTx *>(buffer);
+        ntnBuffer->setFeedbackPreferred(feedbackPreferred);
+        processFree = processFree && ntnBuffer->hasFreeProcess();
+    }
+    return processFree;
+}
+
 void NtnNrMacUe::macPduMake(MacCid cid)
 {
+    bool processFree = prepareHarqBuffers();
     bool triggered = bsrTriggered_;
 
     // The parent sets this only if it put a report into the PDU.
     bsrRtxTimer_ = 0;
     NrMacUe::macPduMake(cid);
-    bool reported = bsrRtxTimer_ > 0 && !harqTxPoolFull_;
+    bool reported = bsrRtxTimer_ > 0 && processFree;
     bsrRtxTimer_ = 0;
 
     // Regular and Periodic BSRs come first. The parent never sends one that reports zero, so
@@ -523,10 +562,8 @@ void NtnNrMacUe::emitNtnHarqTxState()
         }
     }
 
-    harqTxPoolFull_ = holdsGrant && total > 0 && occupied == total;
-
     if (holdsGrant && total > 0)
-        emit(ntnHarqTxStallSignal_, harqTxPoolFull_ ? 1 : 0);
+        emit(ntnHarqTxStallSignal_, occupied == total ? 1 : 0);
 }
 
 } //namespace

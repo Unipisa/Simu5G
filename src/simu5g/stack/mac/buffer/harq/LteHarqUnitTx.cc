@@ -44,7 +44,7 @@ LteHarqUnitTx::LteHarqUnitTx(Binder *binder, unsigned char acid, Codeword cw,
 
     // Feedback is configured per direction; see LteMacBase.ned. D2D keeps the downlink
     // setting, since it is a direct link with no satellite hop either way.
-    harqFeedbackEnabled_ = macOwner_->par(dir_ == UL ? "harqFeedbackEnabledUl" : "harqFeedbackEnabledDl");
+    harqFeedbackEnabled_ = macOwner_->isHarqFeedbackEnabled(dir_, acid_);
 }
 
 void LteHarqUnitTx::insertPdu(Packet *pkt)

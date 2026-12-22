@@ -126,15 +126,27 @@ TR 38.821 clause 6.4.2 offers two mechanisms, and the branch uses both:
 - **32 processes** (the Rel-17 ceiling). Keeping the pipe full needs one process per slot of
   round trip -- about 26 for LEO-600, but 541 for GEO -- so the process count solves LEO and
   cannot solve GEO.
-- **Downlink feedback disabled, uplink feedback enabled.** TR 38.821 clause 7.2.1.4 treats
-  these as separate decisions and measurement agrees: disabling downlink feedback raises GEO
-  downlink about 37%, while additionally disabling uplink feedback costs about 80% of
-  uplink, because an uplink MAC PDU also carries the buffer status report. Downlink
-  reliability therefore rests on RLC ARQ; uplink stays stop-and-wait, which is why the
-  process count still matters.
+- **Feedback disabled per process**, as TS 38.331 `downlinkHARQ-FeedbackDisabled` and
+  `uplinkHARQ-Mode` do (mode B = no feedback). The right choice depends on the case (30 s runs):
 
-Both ends must agree: `LteHarqBufferRx` is sized from the receiver's `harqProcesses` while
-the transmitter picks an ACID from its own.
+  | Case | Downlink | Uplink | Why |
+  |---|---|---|---|
+  | GEO, RLC UM (default) | off | on | Downlink feedback costs about 40%; uplink without it about 30% |
+  | GEO, RLC AM (`GeoSatAm`) | off | process 0 only | RLC recovers the losses; uplink 5.3 -> 20.6 kB/s, 6 seeds |
+  | LEO (`LeoSat`) | on | on | 32 processes cover the round trip; recovers the downlink losses of UM |
+
+`harqFeedbackEnabledDl/Ul` sets all processes at once; `ntnDownlinkHarqFeedbackDisabled` and
+`ntnUplinkHarqModeB` list the exceptions, e.g. `"1-31"`. They are fixed for the run, as an RRC
+configuration would be.
+
+`NtnHarqBufferTx` picks the process. A PDU prefers one with feedback, unless it carries RLC AM
+data only; Msg3 always prefers one, and gets process 0 when free. If none of the preferred
+kind is free the other kind is used, since the PDU would be dropped otherwise. This stands for
+`allowedHARQ-mode`, but as a preference rather than a restriction. In uplink the UE picks the
+process, not the gNodeB as in reality, because grants carry no process ID.
+
+Both ends must agree on the number of processes and on which have feedback; the run aborts at
+the first PDU otherwise.
 
 ## Uplink grant timing
 

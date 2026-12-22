@@ -129,7 +129,7 @@ module NtnNrMacUe extends NrMacUe
         // needs one process per slot of round trip: about 26 for LEO-600 and 42 for
         // LEO-1200, but 541 for GEO. 32 is the Rel-17 ceiling
         // (nrofHARQ-ProcessesForPDSCH-v1700), so it covers LEO and cannot cover GEO --
-        // which is why 3GPP also specifies feedback disabling, see harqFeedbackEnabled
+        // which is why 3GPP also specifies feedback disabling, see harqFeedbackEnabledDl
         // below.
         //
         // This must match the value on the peer: LteHarqBufferRx is sized from the
@@ -142,21 +142,29 @@ module NtnNrMacUe extends NrMacUe
         // the choice is free here -- but it is a real constraint in a deployment.
         harqProcesses = default(32);
 
-        // Downlink feedback off, uplink feedback on. TR 38.821 clause 7.2.1.4 treats the
-        // two as separate decisions, and measurement says they really are: over GEO,
-        // disabling downlink feedback raises downlink delivery by about 37% (the pool stops
-        // being stop-and-wait), while additionally disabling uplink feedback costs about
-        // 80% of uplink delivery, because an uplink MAC PDU also carries the buffer status
-        // report and losing one with no retransmission stalls the UE for a whole
-        // retxBsrTimer before the gNodeB learns it has data.
+        // Downlink feedback off, uplink feedback on (TR 38.821 clause 7.2.1.4 treats the two as
+        // separate decisions). This suits GEO with RLC UM, over which each opposite choice was
+        // measured to cost: feedback in downlink about 40% of downlink throughput, since the
+        // pool becomes stop-and-wait; none in uplink about 30% of uplink throughput, since
+        // uplink losses are heavier and take the buffer status report with them.
         //
-        // With uplink feedback still enabled the uplink remains stop-and-wait, which is why
-        // harqProcesses above stays at 32 -- TR 38.821 clause 6.4.2 "Option 2: Greater than
-        // 16 HARQ process IDs with UL HARQ feedback enabled". Downlink reliability now
-        // rests on RLC ARQ, so an NTN bearer should use RLC AM; see the warning emitted
-        // when it does not.
+        // Other cases want something else. Over LEO, 32 processes cover the round trip, so
+        // feedback is worth having in both directions. With RLC AM over GEO, whose losses RLC
+        // recovers, uplink feedback only holds processes back: use the lists below to leave it
+        // to process 0, for Msg3. A PDU takes a process with feedback unless it carries RLC AM
+        // data only, and one of the other kind if none is free.
+        //
+        // In a real network the gNodeB picks the process of every grant. Here the UE picks it
+        // when it transmits, because grants carry no process ID.
         harqFeedbackEnabledDl = default(false);
         harqFeedbackEnabledUl = default(true);
+
+        // Processes without feedback, e.g. "1-31" or "0,4-7"; the others have it. They have an
+        // effect only when harqFeedbackEnabledDl/Ul, which covers all processes at once, is true.
+        // TS 38.331 calls them downlinkHARQ-FeedbackDisabled and uplinkHARQ-Mode (mode B). Must
+        // match at the gNodeB and at the UE.
+        string ntnDownlinkHarqFeedbackDisabled = default("");
+        string ntnUplinkHarqModeB = default("");
 
         // A negative value means "derive from this cell's round-trip delay"; an explicit
         // assignment is positive and wins untouched. The derivations are in NtnNrMacUe.cc,

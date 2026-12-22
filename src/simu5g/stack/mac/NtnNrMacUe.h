@@ -15,6 +15,7 @@
 #include <map>
 
 #include "simu5g/stack/mac/NrMacUe.h"
+#include "simu5g/stack/mac/buffer/harq/NtnHarqBufferTx.h"
 #include "simu5g/stack/mac/packet/LteSchedulingGrant.h"
 
 namespace simu5g {
@@ -83,9 +84,9 @@ class NtnNrMacUe : public NrMacUe
     omnetpp::simtime_t retxBsrTimer_ = SIMTIME_ZERO;
     omnetpp::simtime_t periodicBsrTimer_ = SIMTIME_ZERO; // zero = infinity
 
-    // This slot's grant finds no free transmit HARQ process, so its PDU will be dropped.
-    bool harqTxPoolFull_ = false;
+    NtnHarqFeedbackConfig harqFeedbackConfig_;
 
+    void initialize(int stage) override;
     void handleSelfMessage() override;
     void macHandleRac(omnetpp::cPacket *pkt) override;
 
@@ -130,6 +131,16 @@ class NtnNrMacUe : public NrMacUe
     void refreshNtnCounters();
 
     void emitNtnHarqTxState();
+
+    // Tells each transmit HARQ buffer in use which kind of process the next PDU should take,
+    // creating the buffer first if needed. Returns false if that PDU would be dropped.
+    bool prepareHarqBuffers();
+
+  public:
+    bool isHarqFeedbackEnabled(Direction dir, unsigned char acid) const override
+    {
+        return harqFeedbackConfig_.isFeedbackEnabled(dir, acid);
+    }
 };
 
 } //namespace

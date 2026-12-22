@@ -214,6 +214,17 @@ class LteMacBase : public cSimpleModule
      */
     virtual void deleteQueuesRadioLinkFailure(MacNodeId nodeId);
 
+    /**
+     * Whether a HARQ process waits for feedback in the given direction (UL: feedback sent by
+     * the base station about uplink data; anything else: downlink setting). Here the choice is
+     * the same for all processes; a subclass may make it per process. Must give the same
+     * answer at both ends of a link.
+     */
+    virtual bool isHarqFeedbackEnabled(Direction dir, unsigned char acid) const
+    {
+        return par(dir == UL ? "harqFeedbackEnabledUl" : "harqFeedbackEnabledDl").boolValue();
+    }
+
     //* public utility function - drops ownership of an object
     void dropObj(cOwnedObject *obj)
     {

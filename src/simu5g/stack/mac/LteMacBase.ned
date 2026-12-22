@@ -50,10 +50,10 @@ module LteMacBase like ILteMac
         // so dropping its feedback costs only the block error rate. Uplink MAC PDUs also
         // carry the buffer status report, so losing one with no retransmission costs a whole
         // retxBsrTimer cycle before the gNodeB learns the UE has data at all -- measured at
-        // roughly a fivefold uplink throughput loss over GEO.
+        // about 30% of uplink throughput over GEO with RLC UM.
         //
         // Both default true, so terrestrial behaviour is unchanged; the NTN MAC types
-        // override them.
+        // override them, and can also make the choice per process.
         bool harqFeedbackEnabledDl = default(true);   // feedback the UE sends about downlink data
         bool harqFeedbackEnabledUl = default(true);   // feedback the gNodeB sends about uplink data
 
