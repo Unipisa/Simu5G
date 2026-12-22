@@ -21,6 +21,21 @@ package simu5g.stack.mac;
 // they last a round trip, and the inherited MAC sent a new preamble in the
 // meantime.
 //
+// Buffer status reports follow TS 38.321 clause 5.4.5. The inherited MAC reports only
+// after a successful random access. Here:
+//
+//   - a Regular BSR is triggered when data arrives at an empty UE and when
+//     retxBSR-Timer expires with data still waiting; it is the only one that may
+//     start a random access;
+//   - a Periodic BSR is triggered by periodicBSR-Timer and only uses a grant that
+//     comes anyway;
+//   - sending a report restarts both timers, and receiving a grant restarts
+//     retxBSR-Timer.
+//
+// Not modelled: logical channel priorities and per-LCG reports, which this MAC does
+// not have, and the Padding BSR. With a single report for all the data, padding is
+// left only when the grant takes everything, so it would always report zero.
+//
 // The inherited defaults are all far shorter than one round trip -- a 20-slot
 // RA response window and a 320-slot BSR retransmission timer against 541ms for
 // GEO -- so the UE re-fires a preamble roughly every 20ms while the response
@@ -150,6 +165,12 @@ module NtnNrMacUe extends NrMacUe
         double ntnRetxBsrTimer @unit(s) = default(-1s);
         double ntnRacBackoffMax @unit(s) = default(-1s);
 
+        // TS 38.331 periodicBSR-Timer; zero = infinity. The default is the one of TS 38.331,
+        // sf10, and is not scaled with the round trip: grants come in bursts one round trip
+        // apart, and a timer longer than that expires after the burst that could have carried
+        // the report, leaving the UE to wait for retxBSR-Timer and a new random access.
+        double ntnPeriodicBsrTimer @unit(s) = default(10ms);
+
         // Not geometry-derived. This one covers twice the maximum *differential* delay across the
         // cell -- a beam-footprint property, not a path length -- so it needs the beam and
         // coverage model that this branch does not have yet. TR 38.821 clause 7.2.1.1.1.2 gives
@@ -177,6 +198,9 @@ module NtnNrMacUe extends NrMacUe
 
         @signal[ntnRacPreambles];
         @statistic[ntnRacPreambles](title="Random-access preambles sent"; unit=""; source="ntnRacPreambles"; record=count);
+
+        @signal[ntnBsrSent];
+        @statistic[ntnBsrSent](title="Buffer status reports sent"; unit=""; source="ntnBsrSent"; record=count);
 
         // promoteDueGrants() (.cc) aborts if more than one held grant comes due per tick
         // (a missed tick, not something to arbitrate between) or if more accumulate than

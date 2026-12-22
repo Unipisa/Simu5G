@@ -17,9 +17,11 @@
 
 #include "simu5g/common/NtnCommon.h"
 #include "simu5g/common/binder/Binder.h"
+#include "simu5g/stack/mac/buffer/LteMacBuffer.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqBufferTx.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqProcessTx.h"
 #include "simu5g/stack/mac/packet/LteRac_m.h"
+#include "simu5g/stack/rlc/packet/LteRlcNewDataTag_m.h"
 
 namespace simu5g {
 
@@ -32,6 +34,7 @@ simsignal_t NtnNrMacUe::ntnHarqTxStallSignal_ = registerSignal("ntnHarqTxStall")
 simsignal_t NtnNrMacUe::ntnGrantHoldTimeSignal_ = registerSignal("ntnGrantHoldTime");
 simsignal_t NtnNrMacUe::ntnPendingGrantsSignal_ = registerSignal("ntnPendingGrants");
 simsignal_t NtnNrMacUe::ntnRacPreamblesSignal_ = registerSignal("ntnRacPreambles");
+simsignal_t NtnNrMacUe::ntnBsrSentSignal_ = registerSignal("ntnBsrSent");
 
 void NtnNrMacUe::handleSelfMessage()
 {
@@ -41,10 +44,11 @@ void NtnNrMacUe::handleSelfMessage()
     // INITSTAGE_SIMU5G_TTI_SETUP where ttiPeriod_ becomes known.
     //
     // Doing it on the TTI tick rather than at the latch points themselves is what makes the
-    // coverage structural: this runs before checkRAC() latches raRespTimer_, and before all
-    // three sites that latch bsrRtxTimer_, in the same slot.
+    // coverage structural: this runs before checkRAC() latches raRespTimer_ and before any BSR
+    // timer is started in the same slot.
     refreshNtnCounters();
     promoteDueGrants();
+    checkBsrTimers();
 
     NrMacUe::handleSelfMessage();
 
@@ -75,7 +79,7 @@ void NtnNrMacUe::macHandleRac(cPacket *pkt)
 void NtnNrMacUe::checkRAC()
 {
     // While any inherited timer runs, the parent only decrements it and sends nothing.
-    if (racBackoffTimer_ > 0 || raRespTimer_ > 0 || bsrRtxTimer_ > 0) {
+    if (racBackoffTimer_ > 0 || raRespTimer_ > 0) {
         NrMacUe::checkRAC();
         return;
     }
@@ -94,12 +98,104 @@ void NtnNrMacUe::checkRAC()
         // backoff applies, since a successful response carries no backoff indicator.
         EV_INFO << "NtnNrMacUe::checkRAC - UE " << nodeId_ << " contention resolution timed out" << endl;
         contentionResolutionDeadline_ = SIMTIME_ZERO;
+
+        // The next Msg3 repeats the content of the lost one, report included.
+        if (hasUplinkData())
+            triggerRegularBsr();
     }
+
+    // Clauses 5.4.4 and 5.4.5: resources are requested for a Regular BSR only. There is no
+    // PUCCH here, so the scheduling request is the random access itself.
+    if (!regularBsrTriggered_)
+        return;
 
     NrMacUe::checkRAC();
 
     if (raRespTimer_ > 0)
         emit(ntnRacPreamblesSignal_, 1); // the response window opens only when a preamble is sent
+}
+
+bool NtnNrMacUe::hasUplinkData() const
+{
+    for (const auto& [cid, connection] : connDescOut_) {
+        if (!connection.buffer->isEmpty())
+            return true;
+    }
+    return false;
+}
+
+void NtnNrMacUe::triggerRegularBsr()
+{
+    bsrTriggered_ = true;
+    regularBsrTriggered_ = true;
+}
+
+void NtnNrMacUe::checkBsrTimers()
+{
+    if (retxBsrExpiry_ > SIMTIME_ZERO && NOW >= retxBsrExpiry_) {
+        retxBsrExpiry_ = SIMTIME_ZERO;
+        if (hasUplinkData()) {
+            EV_INFO << "NtnNrMacUe::checkBsrTimers - UE " << nodeId_ << " retxBSR-Timer expired" << endl;
+            triggerRegularBsr();
+        }
+    }
+
+    // Goes into the next PDU, if any, but never requests resources by itself.
+    if (periodicBsrExpiry_ > SIMTIME_ZERO && NOW >= periodicBsrExpiry_) {
+        periodicBsrExpiry_ = SIMTIME_ZERO;
+        bsrTriggered_ = true;
+    }
+}
+
+bool NtnNrMacUe::bufferizePacket(cPacket *pkt)
+{
+    // Read before the parent deletes the packet. The model has neither logical channel
+    // priorities nor per-LCG reports, so only the "no data so far" condition applies.
+    bool firstData = check_and_cast<inet::Packet *>(pkt)->findTag<LteRlcNewDataTag>() != nullptr && !hasUplinkData();
+
+    bool buffered = NrMacUe::bufferizePacket(pkt);
+
+    if (firstData && buffered)
+        triggerRegularBsr();
+
+    return buffered;
+}
+
+void NtnNrMacUe::macPduMake(MacCid cid)
+{
+    bool triggered = bsrTriggered_;
+
+    // The parent sets this only if it put a report into the PDU.
+    bsrRtxTimer_ = 0;
+    NrMacUe::macPduMake(cid);
+    bool reported = bsrRtxTimer_ > 0 && !harqTxPoolFull_;
+    bsrRtxTimer_ = 0;
+
+    if (reported) {
+        bsrTriggered_ = false;
+        regularBsrTriggered_ = false;
+        retxBsrExpiry_ = NOW + retxBsrTimer_;
+        if (periodicBsrTimer_ > SIMTIME_ZERO)
+            periodicBsrExpiry_ = NOW + periodicBsrTimer_;
+        emit(ntnBsrSentSignal_, 1);
+    }
+    else if (triggered) {
+        // Not reported: cancelled if the grant took all the data, otherwise still pending. The
+        // parent clears it in either case when nothing could be scheduled.
+        bsrTriggered_ = hasUplinkData();
+        regularBsrTriggered_ = regularBsrTriggered_ && bsrTriggered_;
+    }
+}
+
+void NtnNrMacUe::deleteQueues(MacNodeId nodeId)
+{
+    NrMacUe::deleteQueues(nodeId);
+
+    bsrTriggered_ = false;
+    regularBsrTriggered_ = false;
+    retxBsrExpiry_ = SIMTIME_ZERO;
+    periodicBsrExpiry_ = SIMTIME_ZERO;
+    contentionResolutionDeadline_ = SIMTIME_ZERO;
 }
 
 void NtnNrMacUe::refreshNtnCounters()
@@ -129,16 +225,18 @@ void NtnNrMacUe::refreshNtnCounters()
     if (responseWindowOffset < SIMTIME_ZERO)
         responseWindowOffset = roundTripDelay;
 
-    simtime_t retxBsrTimer = par("ntnRetxBsrTimer").doubleValue();
-    if (retxBsrTimer < SIMTIME_ZERO)
-        retxBsrTimer = ntn38331Ceil(roundTripDelay, Ntn38331Timer::RetxBsrTimer);
+    retxBsrTimer_ = par("ntnRetxBsrTimer").doubleValue();
+    if (retxBsrTimer_ < SIMTIME_ZERO)
+        retxBsrTimer_ = ntn38331Ceil(roundTripDelay, Ntn38331Timer::RetxBsrTimer);
+
+    periodicBsrTimer_ = par("ntnPeriodicBsrTimer").doubleValue();
 
     simtime_t racBackoffMax = par("ntnRacBackoffMax").doubleValue();
     if (racBackoffMax < SIMTIME_ZERO)
         racBackoffMax = ntn38331Floor(roundTripDelay * 2, Ntn38331Timer::BackoffIndicator);
 
     raRespWinStart_ = ntnDurationToSlots(responseWindowOffset.dbl() + par("ntnRaResponseWindow").doubleValue(), ttiPeriod_);
-    bsrRtxTimerStart_ = ntnDurationToSlots(retxBsrTimer.dbl(), ttiPeriod_);
+    bsrRtxTimerStart_ = ntnDurationToSlots(retxBsrTimer_.dbl(), ttiPeriod_);
     minRacBackoff_ = ntnDurationToSlots(par("ntnRacBackoffMin").doubleValue(), ttiPeriod_);
     maxRacBackoff_ = ntnDurationToSlots(racBackoffMax.dbl(), ttiPeriod_);
 
@@ -150,7 +248,8 @@ void NtnNrMacUe::refreshNtnCounters()
             << ttiPeriod_ * 1000.0 << "ms: raResponseWindow[" << raRespWinStart_ << " slots = "
             << responseWindowOffset.dbl() * 1000.0 << "ms offset + "
             << par("ntnRaResponseWindow").doubleValue() * 1000.0 << "ms window]"
-            << ", retxBsrTimer[" << bsrRtxTimerStart_ << " slots = " << retxBsrTimer.dbl() * 1000.0 << "ms]"
+            << ", retxBsrTimer[" << retxBsrTimer_.dbl() * 1000.0 << "ms]"
+            << ", periodicBsrTimer[" << periodicBsrTimer_.dbl() * 1000.0 << "ms]"
             << ", racBackoff[" << minRacBackoff_ << ".." << maxRacBackoff_ << " slots]" << endl;
 }
 
@@ -163,6 +262,11 @@ void NtnNrMacUe::macHandleGrant(cPacket *pktAux)
     simtime_t activationTime = userInfo->getGrantActivationTime();
 
     NrMacUe::macHandleGrant(pktAux);
+
+    // Clause 5.4.5: a grant for new data restarts the timer if it is running. Grants for
+    // retransmissions cannot be told apart here and restart it as well.
+    if (retxBsrExpiry_ > SIMTIME_ZERO)
+        retxBsrExpiry_ = NOW + retxBsrTimer_;
 
     if (contentionResolutionDeadline_ > SIMTIME_ZERO) {
         if (msg3Time_ == SIMTIME_ZERO) {
@@ -296,8 +400,10 @@ void NtnNrMacUe::emitNtnHarqTxState()
         }
     }
 
+    harqTxPoolFull_ = holdsGrant && total > 0 && occupied == total;
+
     if (holdsGrant && total > 0)
-        emit(ntnHarqTxStallSignal_, occupied == total ? 1 : 0);
+        emit(ntnHarqTxStallSignal_, harqTxPoolFull_ ? 1 : 0);
 }
 
 } //namespace

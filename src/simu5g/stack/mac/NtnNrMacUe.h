@@ -25,8 +25,8 @@ typedef std::map<omnetpp::simtime_t, inet::IntrusivePtr<const LteSchedulingGrant
 //
 // NR MAC for a UE served through a transparent NTN path. It re-dimensions the
 // random-access and buffer-status-report counters for satellite round-trip
-// delay, and stops a UE from starting a random access it does not need; see
-// NtnNrMacUe.ned for the derivation of the values from TR 38.821 and TS 38.331.
+// delay, stops a UE from starting a random access it does not need, and triggers
+// buffer status reports as TS 38.321 clause 5.4.5 does; see NtnNrMacUe.ned for the derivation of the values from TR 38.821 and TS 38.331.
 //
 // The counters themselves are inherited slot counts. This class only converts
 // the NED parameters, which are expressed in time, into slot counts against the
@@ -68,12 +68,41 @@ class NtnNrMacUe : public NrMacUe
     omnetpp::simtime_t contentionResolutionWait_ = SIMTIME_ZERO;
 
     static omnetpp::simsignal_t ntnRacPreamblesSignal_;
+    static omnetpp::simsignal_t ntnBsrSentSignal_;
+
+    // Buffer status reporting (TS 38.321 clause 5.4.5). The inherited bsrTriggered_ says that
+    // some report is triggered; this says that a Regular one is, the only kind that may
+    // request resources, i.e. start a random access. Timers are kept as expiry times, zero
+    // when stopped. The inherited bsrRtxTimer_ counts only slots without a grant and is
+    // unused: it stays at zero.
+    bool regularBsrTriggered_ = false;
+    omnetpp::simtime_t retxBsrExpiry_ = SIMTIME_ZERO;
+    omnetpp::simtime_t periodicBsrExpiry_ = SIMTIME_ZERO;
+    omnetpp::simtime_t retxBsrTimer_ = SIMTIME_ZERO;
+    omnetpp::simtime_t periodicBsrTimer_ = SIMTIME_ZERO; // zero = infinity
+
+    // This slot's grant finds no free transmit HARQ process, so its PDU will be dropped.
+    bool harqTxPoolFull_ = false;
 
     void handleSelfMessage() override;
     void macHandleRac(omnetpp::cPacket *pkt) override;
 
-    // Withholds the preamble while a random access is ongoing or a grant is already held.
+    // Sends a preamble only for a Regular BSR, and withholds it while a random access is
+    // ongoing or a grant is already held.
     void checkRAC() override;
+
+    // Triggers a Regular BSR when data arrives and there was none.
+    bool bufferizePacket(omnetpp::cPacket *pkt) override;
+
+    // Tracks whether the PDU carried a report, to restart timers or keep the trigger.
+    void macPduMake(MacCid cid = MacCid()) override;
+
+    // Radio link failure and handover: MAC reset (TS 38.321 clause 5.12) for the state above.
+    void deleteQueues(MacNodeId nodeId) override;
+
+    void triggerRegularBsr();
+    void checkBsrTimers();
+    bool hasUplinkData() const;
 
     // Holds a grant until its activation time instead of using it on receipt.
     void macHandleGrant(omnetpp::cPacket *pkt) override;
