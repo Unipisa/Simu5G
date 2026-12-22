@@ -53,7 +53,7 @@ versus waiting for a peer**. Only the second scales.
 |---|---|---|
 | `cMessage` timers already in seconds | RLC `t_Reassembly`, `t_PollRetransmit`, `t_StatusProhibit`; RRC `t301` | New **values**, derived from the round trip |
 | Wall-clock vs slot duration | `LteHarqProcessRx::isEvaluated()` (3GPP k1 decode budget) | **Unchanged.** Must not scale with propagation delay |
-| Per-TTI decrement counters | RAC `raRespTimer_`, BSR `bsrRtxTimer_`, RAC backoff | New values, converted to slot counts |
+| Per-TTI decrement counters | RAC `raRespTimer_`, RAC backoff | New values, converted to slot counts |
 | Per-TTI counters that are *not* response waits | periodic-grant `expirationCounter_`, `periodCounter_` | **Unchanged.** They count the UE's own cadence |
 
 ## Derived timer values
@@ -70,6 +70,8 @@ explicit positive assignment wins untouched.
 | `t_StatusProhibit` | < `t_PollRetransmit` - RTD, rounded down | 250 ms | 2 ms |
 | `ntnRaResponseWindowOffset` | = RTD | 541.5 ms | 17.6 ms |
 | `ntnRetxBsrTimer` | smallest legal `retxBSR-Timer` > RTD | 640 ms | 20 ms |
+| `ntnPeriodicBsrTimer` | not derived: TS 38.331 default, sf10 | 10 ms | 10 ms |
+| `ntnRaContentionResolutionTimer` | not derived: starts one RTD after Msg3, sf64 | 64 ms | 64 ms |
 | `ntnRacBackoffMax` | largest TS 38.321 backoff indicator <= 2 x RTD | 960 ms | 30 ms |
 
 Not derived, deliberately: `t301` is pinned to 2000 ms (largest legal T301; in this model it
@@ -94,6 +96,18 @@ instead. `raResponseWindow` therefore carries three 3GPP roles at once (RAR wind
 offset, RAR window, and `sr-ProhibitTimer`), and its total necessarily exceeds any legal
 TS 38.331 `ra-ResponseWindow` value. That is a property of this model, not a spec-legal
 configuration.
+
+A preamble is sent only for a Regular BSR (TS 38.321 clause 5.4.5), and never while a random
+access is ongoing (clauses 5.1.4, 5.1.5) or a grant is held that is not yet valid. The Msg3
+grant always uses MCS 0, because the gNodeB does not know yet whose preamble it answers. If
+contention resolution times out, the next preamble goes out without backoff.
+
+**Note on buffer status reports.** Data arriving at an empty UE and `retxBSR-Timer` expiry
+trigger a Regular BSR; `periodicBSR-Timer` a Periodic one, which only uses a grant that comes
+anyway. `ntnPeriodicBsrTimer` must stay shorter than the round trip: grants come in bursts
+one round trip apart, and at 640 ms over GEO the timer expired after each burst and uplink
+throughput roughly halved. Not modelled: priorities and per-LCG reports, Padding BSR, and the
+difference between grants for new data and for retransmissions, which the UE cannot see.
 
 ## HARQ
 
@@ -162,9 +176,9 @@ downlink compares cells' resource-block bookings via `LteMacEnb::getDlBandStatus
 - `common/NtnCommon.{h,cc}` -- round-trip delay geometry, TS 38.331 value rounding
 - `stack/phy/NtnPropagationDelay.{h,cc}` -- per-hop delay
 - `stack/rlc/` -- `NtnNrRlcAmEntity`, `NtnNrRlcUmEntity` and their TX/RX profiles
-- `stack/mac/NtnNrMacUe` -- RAC/BSR counters, grant hold
+- `stack/mac/NtnNrMacUe` -- random access, BSR triggers and timers, grant hold
 - `stack/mac/NtnNrMacGnb` -- grant offset and activation times
-- `stack/mac/scheduler/NtnSchedulerGnbUl` -- retransmission suppression
+- `stack/mac/scheduler/NtnSchedulerGnbUl` -- retransmission suppression, Msg3 grant
 
 Terrestrial behaviour is preserved structurally rather than by care: no terrestrial NED type
 references any of these modules, so no fingerprint scenario can instantiate one. Where the
@@ -193,8 +207,8 @@ ends. Use the 30 s multi-UE configurations for anything steady-state.
   rows; every result here was verified by hand-comparing recorded scalars against a
   stashed-baseline rebuild. Nothing guards against a regression.
 - **LEO timer values are unexercised.** They are derived correctly and the path is
-  demonstrably live, but at an 8.3 ms round trip under the smoke load no RAC or BSR counter
-  ever binds. Needs a saturating-load scenario across a full pass.
+  demonstrably live, but under the smoke load only the periodic BSR timer binds (one
+  preamble in 30 s). Needs a saturating-load scenario across a full pass.
 - **Carrier-aware grant timing is untested.** Every NTN scenario is single-carrier at
   numerology 0, so the per-carrier slot arithmetic has never run with carriers of differing
   numerology.
@@ -204,16 +218,16 @@ anything needed to explain a run must be `EV_INFO` or a statistic)
 
 - Grant-to-transmission latency: `grantIssueTime` is stamped on every grant and **never
   read**. The measurement is plumbed but not emitted.
-- No counters for RAC attempts and outcomes, or for BSR retransmissions.
+- `ntnRacPreambles` and `ntnBsrSent` count preambles and reports at the UE; random-access
+  outcomes are not counted.
 
 **Modelling gaps**
 
 - **Timing advance.** The branch assumes ideal TA (grids aligned in absolute time). The
   consequence is a gNodeB preamble-collision window that is a fixed one-slot bucket with no
   round-trip term, so under differential delay UEs that transmit in the same slot need not
-  collide while UEs slots apart may collide spuriously. This is no longer hypothetical: in
-  `GeoSatMultiUeLoad` at the default seed it locks one UE out of uplink for an entire 30 s
-  run while its downlink runs at full rate. Needs a coverage model (see `ntn-implementation.md`).
+  collide while UEs slots apart may collide spuriously. No collision has been observed in the
+  smoke scenarios. Needs a coverage model (see `ntn-implementation.md`).
 - **The wired gNodeB-gateway fronthaul has no channel** (`gnb.ntn <--> ntnGateway.gnbLink`,
   zero delay and infinite datarate, in both smoke networks). It belongs in a
   `DatarateChannel`, not in `NtnRelay::relayDelay`, which must stay payload processing delay.

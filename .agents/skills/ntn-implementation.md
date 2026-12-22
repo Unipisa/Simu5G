@@ -266,7 +266,7 @@ Ordered by how much each would change results.
 
 ### Beyond the PHY
 
-- **Timing advance.** Without it, the gNB's preamble-collision window is a fixed one-slot bucket: under differential delay, UEs transmitting in the same slot need not collide while UEs slots apart may collide spuriously. In `GeoSatMultiUeLoad` at the default seed this locks one UE out of uplink for the whole 30 s run, so that configuration is meaningful only when runs are compared at equal seeds. Grant timing is ideal TA but does not help, since random access happens before any grant exists. This will show up in multi-UE results before any of the PHY gaps.
+- **Timing advance.** Without it, the gNB's preamble-collision window is a fixed one-slot bucket: under differential delay, UEs transmitting in the same slot need not collide while UEs slots apart may collide spuriously. Grant timing is ideal TA but does not help, since random access happens before any grant exists. No collision has been observed in the smoke scenarios: the UE that gets almost no uplink in `GeoSatMultiUeLoad` at the default seed is in a deep fade (about -25 dB uplink SNR), which is a channel effect.
 - **Coverage, beams and dynamic association.** No beam footprints, visibility-based satellite selection, time-varying associations, service-link or feeder-link handover, or defined behaviour when no route is available. `LtePhyUe::findCandidateEnb()` (cell search) still measures a direct gNB-UE geometry through the terrestrial model, and handover triggering/switching are unmodified. A UE also never stops retrying random access after its satellite sets, since `LteMacUe::macHandleRac()` resets the attempt counter on exhaustion. Needed for LEO runs longer than one pass.
 - **Fronthaul channel.** The gNB-gateway link (`gnb.ntn <--> ntnGateway.gnbLink`) needs a `DatarateChannel`, not `NtnRelay::relayDelay`, which must stay payload processing delay.
 - **Protocol open items** (CQI aging, LEO timer validation, PDCP discard timer, diagnostics): see the last section of `ntn-delay-and-timers.md`.
@@ -299,12 +299,12 @@ simu5g -u Cmdenv -c GeoSat omnetpp.ini
 | `GeoSatAm` | RLC AM, to exercise the NTN-dimensioned AM timers (the default UM path never reaches them) |
 | `GeoSatAmTerrestrialTimers` | `GeoSatAm` with terrestrial RLC timers forced back: shows Radio Link Failure, and is the regression test for the post-teardown discard guards |
 | `GeoSatMultiUe` | Four UEs, 30 s: the smallest configuration with resource-block contention |
-| `GeoSatMultiUeLoad` | Eight UEs, 30 s, past cell capacity. **Not seed-stable** (see Timing advance) |
+| `GeoSatMultiUeLoad` | Eight UEs, 30 s, past cell capacity. **Not seed-stable**: a UE dropped in a deep fade stays there, so compare runs at equal seeds |
 | `GeoSatSpreadUe` | Four UEs over 450 km, 30 s: one-way delays differ by whole slots, so per-UE grant timing is visible |
 
 All use `NtnNrUe`, fixed gNB/gateway/satellite IDs 1/16384/17408, local CSI-RS and SRS feedback, and the `NtnChannelModel` defaults `scenario = "NTN_RURAL"` and `fixedLos = true`.
 
-Use the 30 s multi-UE configurations for steady-state figures. `GeoSatMultiUe` carries about 105 kB/s uplink and 94 kB/s downlink against roughly 120 kB/s offered each way; downlink application delay stays at 0.26 s, essentially the one-way propagation delay, and the uplink residual is the buffer-status-report and grant round trip. A 2 s run is four GEO round trips, mostly startup, and understates uplink badly.
+Use the 30 s multi-UE configurations for steady-state figures. `GeoSatMultiUe` carries about 100-110 kB/s uplink and 87-94 kB/s downlink against roughly 120 kB/s offered each way; downlink application delay stays at 0.26 s, essentially the one-way propagation delay, and the uplink residual is the buffer-status-report and grant round trip. A 2 s run is four GEO round trips, mostly startup, and understates uplink badly.
 
 **A LEO scenario's start time must be chosen inside a pass.** The TLE in `space_Veins-1.txt` describes a 350 km circular orbit at 70 degrees inclination whose visibility cap covers 2.6% of the Earth at any instant, so most start times see the satellite below the horizon and deliver nothing. The pass schedule for the current ground position is recorded in a comment above `wall_clock_sim_start_time_utc` in `omnetpp.ini`. Satellite placement and horizon crossings are reported at INFO, so a badly chosen epoch is self-diagnosing.
 
@@ -373,7 +373,7 @@ Round-trip delay and protocol timers:
 - `src/simu5g/stack/rlc/NtnNrRlcAmEntity.ned`, `NtnNrRlcUmEntity.ned`
 - `src/simu5g/stack/rlc/am/NtnNrRlcAmTxEntity.{ned,cc,h}`, `NtnNrRlcAmRxEntity.{ned,cc,h}`
 - `src/simu5g/stack/rlc/um/NtnNrRlcUmRxEntity.{ned,cc,h}`
-- `src/simu5g/stack/mac/NtnNrMacUe.{ned,cc,h}` — RAC/BSR counters, grant hold
+- `src/simu5g/stack/mac/NtnNrMacUe.{ned,cc,h}` — random access, BSR triggers and timers, grant hold
 - `src/simu5g/stack/mac/NtnNrMacGnb.{ned,cc,h}` — uplink grant offset and activation times
 - `src/simu5g/stack/mac/scheduler/NtnSchedulerGnbUl.{ned,cc,h}` — one retransmission grant per round trip
 - `src/simu5g/common/LteControlInfo.msg` — `grantActivationTime`, `grantIssueTime` (3GPP's K_offset)
