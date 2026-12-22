@@ -29,12 +29,15 @@ package simu5g.stack.mac;
 //     start a random access;
 //   - a Periodic BSR is triggered by periodicBSR-Timer and only uses a grant that
 //     comes anyway;
+//   - a Padding BSR is added to a PDU that leaves enough of its grant unused. It
+//     reports zero when the data is over, so the gNodeB stops granting on an old
+//     report, and the remaining data when the space was too small for another PDU;
 //   - sending a report restarts both timers, and receiving a grant restarts
 //     retxBSR-Timer.
 //
 // Not modelled: logical channel priorities and per-LCG reports, which this MAC does
-// not have, and the Padding BSR. With a single report for all the data, padding is
-// left only when the grant takes everything, so it would always report zero.
+// not have. A grant that finds no data at all is skipped, with no PDU just for a
+// report, as with TS 38.321 skipUplinkTxDynamic (clause 5.4.3.1.3).
 //
 // The inherited defaults are all far shorter than one round trip -- a 20-slot
 // RA response window and a 320-slot BSR retransmission timer against 541ms for
@@ -201,6 +204,9 @@ module NtnNrMacUe extends NrMacUe
 
         @signal[ntnBsrSent];
         @statistic[ntnBsrSent](title="Buffer status reports sent"; unit=""; source="ntnBsrSent"; record=count);
+
+        @signal[ntnPaddingBsrSent];
+        @statistic[ntnPaddingBsrSent](title="Buffer status reports sent in padding"; unit=""; source="ntnPaddingBsrSent"; record=count);
 
         // promoteDueGrants() (.cc) aborts if more than one held grant comes due per tick
         // (a missed tick, not something to arbitrate between) or if more accumulate than

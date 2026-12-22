@@ -20,12 +20,16 @@
 #include "simu5g/stack/mac/buffer/LteMacBuffer.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqBufferTx.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqProcessTx.h"
+#include "simu5g/stack/mac/packet/LteMacPdu.h"
 #include "simu5g/stack/mac/packet/LteRac_m.h"
 #include "simu5g/stack/rlc/packet/LteRlcNewDataTag_m.h"
 
 namespace simu5g {
 
 using namespace omnetpp;
+
+// TS 38.321 clause 6.1.3.1: Short BSR (LCG ID and buffer size) plus its subheader.
+static const int64_t SHORT_BSR_BYTES = 2;
 
 Define_Module(NtnNrMacUe);
 
@@ -35,6 +39,7 @@ simsignal_t NtnNrMacUe::ntnGrantHoldTimeSignal_ = registerSignal("ntnGrantHoldTi
 simsignal_t NtnNrMacUe::ntnPendingGrantsSignal_ = registerSignal("ntnPendingGrants");
 simsignal_t NtnNrMacUe::ntnRacPreamblesSignal_ = registerSignal("ntnRacPreambles");
 simsignal_t NtnNrMacUe::ntnBsrSentSignal_ = registerSignal("ntnBsrSent");
+simsignal_t NtnNrMacUe::ntnPaddingBsrSentSignal_ = registerSignal("ntnPaddingBsrSent");
 
 void NtnNrMacUe::handleSelfMessage()
 {
@@ -161,6 +166,50 @@ bool NtnNrMacUe::bufferizePacket(cPacket *pkt)
     return buffered;
 }
 
+bool NtnNrMacUe::addBsrInPadding()
+{
+    for (const auto& [carrierFrequency, pdus] : macPduList_) {
+        const auto& grant = schedulingGrant_.at(carrierFrequency);
+
+        for (const auto& [destination, builtPdu] : pdus) {
+            const auto& [destinationId, cw] = destination;
+
+            // builtPdu is not used: the parent has already deleted it if no process was free.
+            // Otherwise the buffer returns the process it was just put into.
+            LteHarqBufferTx *harqBuffer = harqTxBuffers_.at(carrierFrequency).at(destinationId);
+            unsigned char acid = harqBuffer->firstAvailable().first;
+            if (acid == HARQ_NONE || !harqBuffer->getProcess(acid)->isUnitMarked(cw))
+                continue;
+
+            inet::Packet *pkt = harqBuffer->getProcess(acid)->getPdu(cw);
+            if ((int64_t)grant->getGrantedCwBytes(cw) - pkt->getByteLength() < SHORT_BSR_BYTES)
+                continue;
+
+            // Zero if the grant took all the data; otherwise the space left was too small for
+            // another RLC PDU.
+            int64_t size = 0;
+            for (const auto& [cid, connection] : connDescOut_) {
+                if (!connection.buffer->isEmpty())
+                    size += connection.buffer->getQueueOccupancy()
+                        + (connection.flowInfo.getRlcType() == AM ? RLC_HEADER_AM : RLC_HEADER_UM);
+            }
+
+            auto bsr = new MacBsr();
+            bsr->setTimestamp(NOW.dbl());
+            bsr->setSize(size);
+
+            // Not transmitted yet, so retransmissions will carry the report too.
+            auto pdu = pkt->removeAtFront<LteMacPdu>();
+            pdu->pushCe(bsr);
+            pkt->insertAtFront(pdu);
+
+            EV_INFO << "NtnNrMacUe::addBsrInPadding - UE " << nodeId_ << " reports " << size << " bytes" << endl;
+            return true; // at most one report, and one covers all the data
+        }
+    }
+    return false;
+}
+
 void NtnNrMacUe::macPduMake(MacCid cid)
 {
     bool triggered = bsrTriggered_;
@@ -170,6 +219,13 @@ void NtnNrMacUe::macPduMake(MacCid cid)
     NrMacUe::macPduMake(cid);
     bool reported = bsrRtxTimer_ > 0 && !harqTxPoolFull_;
     bsrRtxTimer_ = 0;
+
+    // Regular and Periodic BSRs come first. The parent never sends one that reports zero, so
+    // that case ends up here as well.
+    if (!reported && addBsrInPadding()) {
+        reported = true;
+        emit(ntnPaddingBsrSentSignal_, 1);
+    }
 
     if (reported) {
         bsrTriggered_ = false;

@@ -69,6 +69,7 @@ class NtnNrMacUe : public NrMacUe
 
     static omnetpp::simsignal_t ntnRacPreamblesSignal_;
     static omnetpp::simsignal_t ntnBsrSentSignal_;
+    static omnetpp::simsignal_t ntnPaddingBsrSentSignal_;
 
     // Buffer status reporting (TS 38.321 clause 5.4.5). The inherited bsrTriggered_ says that
     // some report is triggered; this says that a Regular one is, the only kind that may
@@ -102,6 +103,10 @@ class NtnNrMacUe : public NrMacUe
 
     void triggerRegularBsr();
     void checkBsrTimers();
+
+    // Puts a report into a PDU just built, if it leaves enough of its grant unused. Returns
+    // whether it did.
+    bool addBsrInPadding();
     bool hasUplinkData() const;
 
     // Holds a grant until its activation time instead of using it on receipt.

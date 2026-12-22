@@ -106,7 +106,9 @@ contention resolution times out, the next preamble goes out without backoff.
 trigger a Regular BSR; `periodicBSR-Timer` a Periodic one, which only uses a grant that comes
 anyway. `ntnPeriodicBsrTimer` must stay shorter than the round trip: grants come in bursts
 one round trip apart, and at 640 ms over GEO the timer expired after each burst and uplink
-throughput roughly halved. Not modelled: priorities and per-LCG reports, Padding BSR, and the
+throughput roughly halved. A Padding BSR is added to a PDU that leaves at least 2 bytes of its
+grant unused; this is also how a UE reports an empty buffer (`ntnPaddingBsrSent` counts
+them). Not modelled: priorities and per-LCG reports, PDUs with a report and no data, and the
 difference between grants for new data and for retransmissions, which the UE cannot see.
 
 ## HARQ
@@ -218,7 +220,7 @@ anything needed to explain a run must be `EV_INFO` or a statistic)
 
 - Grant-to-transmission latency: `grantIssueTime` is stamped on every grant and **never
   read**. The measurement is plumbed but not emitted.
-- `ntnRacPreambles` and `ntnBsrSent` count preambles and reports at the UE; random-access
+- `ntnRacPreambles` and `ntnBsrSent` count preambles and reports (of any kind) at the UE; random-access
   outcomes are not counted.
 
 **Modelling gaps**
