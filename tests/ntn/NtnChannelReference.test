@@ -1,0 +1,175 @@
+%description:
+The link budget of each hop of a satellite path, and the combination of the two, against the values
+recorded from the NTN model of Simu5G v1.6.0 (../../data/NtnChannelReference.csv), with neither
+shadowing nor fading.
+
+The rows cover the service link at 2 GHz and the feeder link at 27 GHz in both directions, a GEO and a
+600 km satellite, all the scenarios, LOS and NLOS, all the reference elevations of the TR 38.811 tables
+in NLOS, buildings with low and high loss, the isotropic and the VSAT antenna, and antennas pointed off
+their peer.
+
+Set NTN_REFERENCE to the path of another file with the same columns to compare with it instead.
+
+%includes:
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include "GeographicLib/Geocentric.hpp"
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
+#include "NtnChannelTestUtil.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+using namespace simu5g::ntntest;
+
+typedef std::map<std::string, std::string> Row;
+
+static std::vector<Row> readCsv(const char *fileName)
+{
+    std::ifstream in(fileName);
+    if (!in)
+        throw cRuntimeError("Cannot open %s", fileName);
+    auto split = [] (const std::string& line) {
+        std::vector<std::string> fields;
+        std::stringstream ss(line);
+        for (std::string field; std::getline(ss, field, ','); )
+            fields.push_back(field);
+        return fields;
+    };
+    std::string line;
+    std::getline(in, line);
+    std::vector<std::string> names = split(line);
+    std::vector<Row> rows;
+    while (std::getline(in, line)) {
+        std::vector<std::string> fields = split(line);
+        fields.resize(names.size());
+        Row row;
+        for (size_t i = 0; i < names.size(); i++)
+            row[names[i]] = fields[i];
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+%file: harness.ned
+import simu5g.common.binder.Binder;
+import simu5g.common.carrierAggregation.CarrierAggregation;
+import simu5g.ntn.binder.NtnBinder;
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+import simu5g.ntn.phy.antennamodel.*;
+import simu5g.ntn.phy.medium.NtnRadioMedium;
+
+network Harness
+{
+    submodules:
+        binder: Binder;
+        ntnBinder: NtnBinder;
+        geoRef: GeographicReferenceSystem;
+        carrierAggregation: CarrierAggregation;
+        radioMedium: NtnRadioMedium;
+        geoS: GeoNtnPlatformAntennaModel { frequencyBand = "S"; }
+        geoKa: GeoNtnPlatformAntennaModel { frequencyBand = "KA"; }
+        leoS: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; }
+        leoKa: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; }
+        gateway: GatewayAntennaModel;
+        vsat: VSATAntennaModel;
+        isotropic: IsotropicAntennaModel;
+        geoSFixed: GeoNtnPlatformAntennaModel { frequencyBand = "S"; pointingMode = "FIXED"; offNadirAngle = 6.5deg; boresightAzimuth = 345deg; }
+        geoKaFixed: GeoNtnPlatformAntennaModel { frequencyBand = "KA"; pointingMode = "FIXED"; offNadirAngle = 6.5deg; boresightAzimuth = 345deg; }
+        leoSFixed: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; pointingMode = "FIXED"; }
+        leoKaFixed: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; pointingMode = "FIXED"; }
+        gatewayFixed: GatewayAntennaModel { pointingMode = "FIXED"; boresightElevation = 38deg; boresightAzimuth = 160deg; }
+        vsatFixed: VSATAntennaModel { pointingMode = "FIXED"; boresightElevation = 38deg; boresightAzimuth = 160deg; }
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+*.binder.printTrafficGeneratorConfig = false
+*.geoRef.referenceLatitude = 43.7deg
+*.geoRef.referenceLongitude = 10.4deg
+*.carrierAggregation.componentCarrier[0].carrierFrequency = 2GHz
+*.carrierAggregation.componentCarrier[0].numResourceBlocks = 4
+**.shadowing = false
+**.fading = false
+**.collectSinrStatistics = false
+
+%no-default-inifile: 1
+
+%activity:
+Checker c;
+cModule *network = getSimulation()->getSystemModule();
+auto *medium = check_and_cast<NtnRadioMedium *>(network->getSubmodule("radioMedium"));
+auto *geoRef = check_and_cast<GeographicReferenceSystem *>(network->getSubmodule("geoRef"));
+const GHz carrier = GHz(2);
+const MacNodeId cell{1};
+const double tolerance = 1e-6; // dB; the positions go through the coordinates of the simulation
+
+const char *fileName = getenv("NTN_REFERENCE");
+std::vector<Row> rows = readCsv(fileName != nullptr ? fileName : "../../data/NtnChannelReference.csv");
+int singleHops = 0, combinedSinrs = 0, combinedRsrps = 0;
+
+for (size_t n = 0; n < rows.size(); n++) {
+    Row& row = rows[n];
+    auto number = [&] (const char *column) { return std::stod(row.at(column)); };
+    auto position = [&] (const std::string& end) {
+        double lat, lon, alt;
+        GeographicLib::Geocentric::WGS84().Reverse(number((end + "X").c_str()), number((end + "Y").c_str()), number((end + "Z").c_str()), lat, lon, alt);
+        return geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(lat), inet::deg(lon), inet::m(alt)));
+    };
+    auto antenna = [&] (const char *column) { return check_and_cast<IAntennaModel *>(network->getSubmodule(row.at(column).c_str())); };
+    std::string what = "row " + std::to_string(n + 1) + " " + row["name"] + " " + row["dir"] + " " + row["txId"] + "->" + row["rxId"] + " ";
+
+    MacNodeId txId = MacNodeId(std::stoi(row["txId"])), rxId = MacNodeId(std::stoi(row["rxId"]));
+    bool feeder = getNodeTypeById(txId) == NTN_GATEWAY_NODE || getNodeTypeById(rxId) == NTN_GATEWAY_NODE;
+    Direction dir = row["dir"] == "DL" ? DL : UL;
+    NtnStochasticChannelModel *model = medium->getNtnChannelModel(carrier, feeder);
+    NtnModelProbe(model).fixedLos() = row["los"] == "1";
+    NtnModelProbe(model).highLoss() = row["highLoss"] == "1";
+
+    unittest::StubEndpoint gnb;
+    gnb.nodeId = cell;
+    gnb.scenario = aToDeploymentScenario(row["scenario"]);
+    unittest::StubRadioRegistration gnbRadio(medium, cell, &gnb);
+    StubNtnRadio tx(medium, txId, antenna("txAntenna"), feeder, position("tx")), rx(medium, rxId, antenna("rxAntenna"), feeder, position("rx"));
+    if (!row["deviate"].empty()) {
+        StubNtnRadio& ground = getNodeTypeById(txId) == SATELLITE_NODE ? rx : tx;
+        ground.insideBuilding = true;
+        ground.penetrationLossDeviate = number("deviate");
+    }
+
+    c.near(what + "attenuation", model->getAttenuation(hopLink(dir, cell, tx, rx)), number("attenuation"), tolerance);
+    double txPower = number("txPower");
+    std::vector<double> rsrp = model->getRSRP(hopLink(dir, cell, tx, rx), txPower);
+    c.near(what + "RSRP", rsrp[0], number("rxPower"), tolerance);
+    singleHops++;
+
+    MacNodeId ue = feeder ? MacNodeId(2049) : getNodeTypeById(txId) == UE ? txId : rxId;
+    auto frame = hopFrame(dir, cell, ue, tx, txPower, carrier, model->getNumBands());
+    if (!row["noise"].empty())
+        c.near(what + "SINR", model->getSINR(&rx, frame.get(), infoOf(frame.get()))[3], number("rxPower") - number("noise"), tolerance);
+    if (!row["firstHopSinr"].empty())
+        frame->setRelayHopSinrVector(std::vector<double>(model->getNumBands(), number("firstHopSinr")));
+    if (!row["combinedSinr"].empty()) {
+        c.near(what + "SINR over both hops", model->getReceptionSinr(&rx, frame.get(), infoOf(frame.get()))[3], number("combinedSinr"), tolerance);
+        combinedSinrs++;
+    }
+    if (!row["combinedRsrp"].empty()) {
+        c.near(what + "RSRP over both hops", medium->computeReceptionRsrp(&rx, frame.get())[3], number("combinedRsrp"), tolerance);
+        combinedRsrps++;
+    }
+}
+std::cout << "hops=" << singleHops << " combinedSinr=" << combinedSinrs << " combinedRsrp=" << combinedRsrps << std::endl;
+c.summary();
+
+%contains-regex: stdout
+checks=[0-9]+ failures=0
+
+%not-contains: stdout
+FAILED

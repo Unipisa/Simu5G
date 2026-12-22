@@ -1,0 +1,40 @@
+%description:
+Interference between satellite links is not modeled: enabling it is an error, which says why and how to
+enable it for the terrestrial links only.
+
+%file: harness.ned
+import simu5g.common.binder.Binder;
+import simu5g.common.carrierAggregation.CarrierAggregation;
+import simu5g.ntn.binder.NtnBinder;
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+import simu5g.ntn.phy.medium.NtnRadioMedium;
+
+network Harness
+{
+    submodules:
+        binder: Binder;
+        ntnBinder: NtnBinder;
+        geoRef: GeographicReferenceSystem;
+        carrierAggregation: CarrierAggregation;
+        radioMedium: NtnRadioMedium;
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+*.binder.printTrafficGeneratorConfig = false
+*.geoRef.referenceLatitude = 0deg
+*.geoRef.referenceLongitude = 0deg
+**.nrChannelModel[*].downlinkInterference = true
+**.downlinkInterference = true
+
+%no-default-inifile: 1
+
+%activity:
+std::cout << "never reached" << std::endl;
+
+%exitcode: 1
+
+%contains: stderr
+The 'downlinkInterference' parameter is not supported on satellite links

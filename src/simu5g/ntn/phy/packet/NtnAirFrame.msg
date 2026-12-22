@@ -34,6 +34,10 @@ packet NtnAirFrame extends AirFrame
     // survive the way from a radio to the next one inside a relaying node.
     omnetpp::simtime_t transmissionDuration = -1;
 
+    // the node that transmitted the frame on the current hop. Source and destination in the
+    // control info are the ends of the whole path, on every hop.
+    MacNodeId radioTransmitterId = NODEID_NONE;
+
     // SINR per band of the first radio hop, for the receiver of the second one
     double relayHopSinr[];
 

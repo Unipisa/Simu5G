@@ -156,6 +156,11 @@ enum DeploymentScenario
     INDOOR_FACTORY_DH = 8; // dense clutter, high base station
     INDOOR_FACTORY_HH = 9; // both ends above the clutter
     UNKNOWN_SCENARIO = 10;
+    NTN_OPEN = 11;        // satellite links (TR 38.811): line of sight without obstacles
+    NTN_RURAL = 12;
+    NTN_SUBURBAN = 13;
+    NTN_URBAN = 14;
+    NTN_DENSE_URBAN = 15;
 };
 
 

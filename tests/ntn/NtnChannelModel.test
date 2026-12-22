@@ -1,0 +1,287 @@
+%description:
+The NTN channel model on the radio medium, beyond the link budget of a hop (see NtnChannelReference.test):
+the choice of the model by link, the evaluations over both hops that involve no frame, the state of the
+links (line of sight, shadowing, fading), and the errors.
+
+The random quantities are checked against TR 38.811: the LOS probability of table 6.6.1-1, the standard
+deviation of the shadowing of table 6.6.2-3, and a fading of unit mean power.
+
+%includes:
+#include "simu5g/ntn/common/GeoUtils.h"
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
+#include "NtnChannelTestUtil.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+using namespace simu5g::ntntest;
+
+%file: harness.ned
+import simu5g.common.binder.Binder;
+import simu5g.common.carrierAggregation.CarrierAggregation;
+import simu5g.ntn.binder.NtnBinder;
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+import simu5g.ntn.phy.antennamodel.*;
+import simu5g.ntn.phy.medium.NtnRadioMedium;
+
+module StubNode {}
+
+network Harness
+{
+    submodules:
+        binder: Binder;
+        ntnBinder: NtnBinder;
+        geoRef: GeographicReferenceSystem;
+        carrierAggregation: CarrierAggregation;
+        radioMedium: NtnRadioMedium { numCarriers = 2; }
+        serviceAntenna: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; }
+        feederAntenna: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; }
+        gatewayAntenna: GatewayAntennaModel;
+        ueAntenna: IsotropicAntennaModel;
+        gnb[2]: StubNode;
+        gateway: StubNode;
+        satellite: StubNode;
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+*.binder.printTrafficGeneratorConfig = false
+*.geoRef.referenceLatitude = 43.7deg
+*.geoRef.referenceLongitude = 10.4deg
+*.carrierAggregation.numComponentCarriers = 2
+*.carrierAggregation.componentCarrier[0].carrierFrequency = 2GHz
+*.carrierAggregation.componentCarrier[1].carrierFrequency = 27GHz
+*.carrierAggregation.componentCarrier[*].numResourceBlocks = 6
+**.shadowing = false
+**.fading = false
+**.collectSinrStatistics = false
+
+%no-default-inifile: 1
+
+%activity:
+Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+auto throws = [] (auto f) { try { f(); } catch (cRuntimeError& e) { std::cout << "error: " << e.what() << std::endl; return true; } return false; };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+auto *medium = check_and_cast<NtnRadioMedium *>(network->getSubmodule("radioMedium"));
+auto *geoRef = check_and_cast<GeographicReferenceSystem *>(network->getSubmodule("geoRef"));
+auto antenna = [&] (const char *name) { return check_and_cast<IAntennaModel *>(network->getSubmodule(name)); };
+auto at = [&] (double lat, double lon, double alt) { return geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(lat), inet::deg(lon), inet::m(alt))); };
+
+const GHz carrier = GHz(2);
+const MacNodeId cell{1}, terrestrialCell{2}, ueId{2049}, gatewayId{30720}, satelliteId{31744};
+binder->registerNode(cell, network->getSubmodule("gnb", 0), NODEB, true);
+binder->registerNode(terrestrialCell, network->getSubmodule("gnb", 1), NODEB, true);
+ntnBinder->registerNtnGateway(gatewayId, network->getSubmodule("gateway"));
+ntnBinder->registerSatellite(satelliteId, network->getSubmodule("satellite"));
+ntnBinder->setGnbAssociation(cell, gatewayId, satelliteId, 10, 100e3);
+
+unittest::StubEndpoint gnb, terrestrialGnb;
+gnb.nodeId = cell;
+gnb.scenario = NTN_RURAL;
+gnb.txPower = -100; // not what the gateway transmits with
+terrestrialGnb.nodeId = terrestrialCell;
+unittest::StubRadioRegistration gnbRadio(medium, cell, &gnb), terrestrialGnbRadio(medium, terrestrialCell, &terrestrialGnb);
+
+NtnStochasticChannelModel *service = medium->getNtnChannelModel(carrier, false), *feeder = medium->getNtnChannelModel(carrier, true);
+NtnModelProbe serviceProbe(service), feederProbe(feeder);
+const unsigned int numBands = service->getNumBands();
+
+// Models: by link, also when a carrier has the frequency of another one's feeder link
+expect("four distinct models on a carrier", service != feeder && !service->isFeederLink() && feeder->isFeederLink()
+        && medium->getChannelModel(carrier, true) != service && medium->getChannelModel(carrier, false) != service);
+expect("both links on the configured carrier", service->getCarrierFrequency() == carrier && feeder->getCarrierFrequency() == carrier);
+expect("the service link at 27 GHz is not the feeder link of 2 GHz", medium->getNtnChannelModel(GHz(27), false) != feeder);
+expect("no carrier at 20 GHz", medium->getNtnChannelModel(GHz(20), true) == nullptr);
+
+{
+    // Radios: the satellite has two with the same id
+    StubNtnRadio gateway(medium, gatewayId, antenna("gatewayAntenna"), true, at(43.7, 10.4, 0));
+    StubNtnRadio onFeeder(medium, satelliteId, antenna("feederAntenna"), true, at(45, 12, 600e3));
+    StubNtnRadio onService(medium, satelliteId, antenna("serviceAntenna"), false, at(45, 12, 600e3));
+    StubNtnRadio ue(medium, ueId, antenna("ueAntenna"), false, at(43.8, 10.5, 0));
+    ue.channelModels[carrier] = medium->getChannelModel(carrier, true);
+    expect("radios by link", medium->findRadioOnLink(satelliteId, true) == &onFeeder && medium->findRadioOnLink(satelliteId, false) == &onService
+            && medium->findRadioOnLink(gatewayId, false) == nullptr && medium->findRadioOnLink(ueId, true) == nullptr);
+    expect("feeder radio registered twice", throws([&] { medium->addRadio(satelliteId, &onFeeder); }));
+
+    // A what-if equals a frame relayed at the same instant
+    auto relayed = [&] (Direction dir, LtePhyFrameType type, bool rsrp) {
+        bool dl = dir == DL;
+        StubNtnRadio& source = dl ? gateway : ue;
+        StubNtnRadio& relayIn = dl ? onFeeder : onService;
+        StubNtnRadio& relayOut = dl ? onService : onFeeder;
+        StubNtnRadio& sink = dl ? ue : gateway;
+        auto first = hopFrame(dir, cell, ueId, source, source.txPower, carrier, numBands, type);
+        std::vector<double> firstSinr = (dl ? feeder : service)->getSINR(&relayIn, first.get(), infoOf(first.get()));
+        auto second = hopFrame(dir, cell, ueId, relayOut, relayOut.txPower, carrier, numBands, type);
+        second->setRelayHopSinrVector(firstSinr);
+        return rsrp ? medium->computeReceptionRsrp(&sink, second.get())
+            : (dl ? service : feeder)->getReceptionSinr(&sink, second.get(), infoOf(second.get()));
+    };
+    auto whatIf = [&] (Direction dir, LtePhyFrameType type) {
+        CellularTransmission transmission;
+        transmission.transmitter = dir == DL ? static_cast<IRadioEndpoint *>(&gnb) : &ue;
+        transmission.sourceId = dir == DL ? cell : ueId;
+        transmission.destId = dir == DL ? ueId : cell;
+        transmission.cellId = cell;
+        transmission.direction = dir;
+        transmission.frameType = type;
+        transmission.carrierFrequency = carrier;
+        transmission.txPower = transmission.transmitter->getTxPwr();
+        transmission.startPosition = transmission.transmitter->getCoord();
+        transmission.startTime = simTime();
+        return transmission;
+    };
+    c.near("downlink CQI", medium->computeSinr(&ue, whatIf(DL, FEEDBACKPKT))[2], relayed(DL, FEEDBACKPKT, false)[2], 1e-9);
+    c.near("uplink CQI", medium->computeSinr(&gnb, whatIf(UL, FEEDBACKPKT))[2], relayed(UL, FEEDBACKPKT, false)[2], 1e-9);
+    c.near("RSRP of the cell", medium->computeRsrp(&ue, whatIf(DL, BROADCASTPKT))[2], relayed(DL, BEACONPKT, true)[2], 1e-9);
+    // the terrestrial model, to the same receiver
+    CellularTransmission terrestrial = whatIf(DL, BROADCASTPKT);
+    terrestrial.transmitter = &terrestrialGnb;
+    terrestrial.sourceId = terrestrial.cellId = terrestrialCell;
+    const inet::Coord uePosition = ue.coord;
+    ue.coord = inet::Coord(100, 0, 1.5);
+    terrestrial.startPosition = terrestrialGnb.coord = inet::Coord(0, 0, 25);
+    c.near("RSRP of a terrestrial cell", medium->computeRsrp(&ue, terrestrial)[2], ue.channelModels[carrier]->computeRsrp(&ue, terrestrial)[2], 0);
+    ue.coord = uePosition;
+
+    // Bands that a data frame does not use
+    auto frame = hopFrame(DL, cell, ueId, onService, 30, carrier, numBands);
+    frame->setRelayHopSinrVector(std::vector<double>(numBands, 20));
+    RbMap blocks;
+    blocks[MACRO][1] = 1;
+    infoOf(frame.get())->setGrantedBlocks(blocks);
+    std::vector<double> sinr = service->getReceptionSinr(&ue, frame.get(), infoOf(frame.get()));
+    expect("unused bands", sinr.size() == numBands && sinr[0] == 0 && sinr[1] != 0 && sinr[2] == 0);
+
+    // Errors
+    auto received = [&] { return service->getReceptionSinr(&ue, frame.get(), infoOf(frame.get())); };
+    frame->clearRelayHopSinr();
+    expect("frame without the SINR of the first hop", throws(received));
+    frame->setRelayHopSinrVector(std::vector<double>(numBands - 1, 20));
+    expect("SINR of the first hop on the wrong number of bands", throws(received));
+    frame->setRelayHopSinrVector(std::vector<double>(numBands, 20));
+    frame->setRadioTransmitterId(NODEID_NONE);
+    expect("frame without the transmitter of the hop", throws(received));
+    frame->setRadioTransmitterId(MacNodeId(2050));
+    expect("transmitter that has left", throws(received));
+    frame->setRadioTransmitterId(satelliteId);
+    infoOf(frame.get())->setDirection(D2D);
+    expect("D2D frame", throws(received));
+    infoOf(frame.get())->setDirection(DL);
+    gnb.scenario = URBAN_MACROCELL;
+    expect("terrestrial scenario", throws(received));
+    gnb.scenario = NTN_RURAL;
+    expect("valid again", !throws(received));
+    expect("link without a satellite", throws([&] { service->getAttenuation(hopLink(DL, cell, gateway, ue)); }));
+
+    // Below the horizon: no signal, over one hop and over both
+    onService.coord = onFeeder.coord = at(-20, 100, 600e3);
+    expect("below the horizon", service->getRSRP(hopLink(DL, cell, onService, ue), 30)[0] == -INFINITY
+            && medium->computeSinr(&ue, whatIf(DL, FEEDBACKPKT))[0] == -INFINITY && medium->computeRsrp(&ue, whatIf(DL, BROADCASTPKT))[0] == -INFINITY);
+}
+expect("radios removed", medium->findRadioOnLink(satelliteId, true) == nullptr && medium->findRadioOnLink(satelliteId, false) == nullptr);
+
+{
+    // State of the links: it follows the ground end only
+    StubNtnRadio satellite(medium, satelliteId, antenna("serviceAntenna"), false, at(45, 12, 600e3));
+    StubNtnRadio ue(medium, ueId, antenna("ueAntenna"), false, at(43.8, 10.5, 0));
+    ue.speed = 10;
+    expect("shadowing off on the feeder link by default", !feederProbe.shadowing());
+    serviceProbe.fixedLos() = true;
+    double noShadowing = service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    serviceProbe.shadowing() = true;
+    auto shadowing = [&] { return service->getAttenuation(hopLink(DL, cell, satellite, ue)) - noShadowing; };
+    double first = shadowing();
+    expect("same shadowing in uplink", std::abs(service->getAttenuation(hopLink(UL, cell, ue, satellite)) - noShadowing - first) < 1e-9 && first != 0);
+    inet::Coord satellitePosition = satellite.coord, uePosition = ue.coord;
+    satellite.coord = at(45.3, 12.2, 600e3);
+    serviceProbe.shadowing() = false;
+    double noShadowingAfterMove = service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    serviceProbe.shadowing() = true;
+    c.near("same shadowing, satellite 37 km away", service->getAttenuation(hopLink(DL, cell, satellite, ue)) - noShadowingAfterMove, first, 1e-9);
+    satellite.coord = satellitePosition;
+    ue.coord.x += 49;
+    c.near("same shadowing, UE 49 m away", shadowing(), first, 1e-3);
+    ue.coord.x += 2;
+    unittest::RngSnapshot rng(service);
+    double a = std::exp(-0.5 * 51 / 50);
+    double elevation = computeElevationFromEcefEndpoints(geoRef->wgs84FromOmnet(ue.coord), ecefFromWgs84(geoRef->wgs84FromOmnet(ue.coord)),
+            ecefFromWgs84(geoRef->wgs84FromOmnet(satellite.coord)));
+    double sigma = NtnPropagation(2e9).getShadowingStdDev(NTN_RURAL, elevation, true);
+    double sample = sigma * omnetpp::normal(rng.rng(), 0.0, 1.0);
+    c.near("correlated shadowing, UE 51 m away", shadowing(), a * first + std::sqrt(1 - a * a) * sample, 1e-3);
+    ue.coord = uePosition;
+    serviceProbe.shadowing() = false;
+
+    serviceProbe.fading() = true;
+    auto fadingState = [&] { service->getRSRP(hopLink(DL, cell, satellite, ue), 30); return serviceProbe.fadingMap().begin()->second.state; };
+    double phase = fadingState().losInitialPhaseRad;
+    satellite.coord.x += 1000;
+    expect("same fading, satellite 1 km away", fadingState().losInitialPhaseRad == phase && serviceProbe.fadingMap().size() == 1);
+    ue.coord.x += 49;
+    expect("same fading, UE 49 m away", fadingState().losInitialPhaseRad == phase);
+    ue.coord.x += 2;
+    expect("new fading, UE 51 m away", fadingState().losInitialPhaseRad != phase);
+    phase = fadingState().losInitialPhaseRad;
+    serviceProbe.fixedLos() = false;
+    expect("new fading in NLOS", fadingState().losInitialPhaseRad != phase && fadingState().losLinearPower == 0);
+    gnb.scenario = NTN_OPEN;
+    std::vector<double> open = service->getRSRP(hopLink(DL, cell, satellite, ue), 30);
+    expect("no fading in NTN_OPEN", open[0] == open[numBands - 1]);
+    gnb.scenario = NTN_RURAL;
+    serviceProbe.fading() = false;
+    serviceProbe.fixedLos() = true;
+}
+{
+    // Distributions over many UEs, seen at the same elevation (30 degrees)
+    StubNtnRadio satellite(medium, satelliteId, antenna("serviceAntenna"), false, at(43.7, 10.4, 600e3));
+    const inet::Coord ground = at(43.7, 10.4, 0);
+    satellite.coord = ground + inet::Coord(1000e3 * std::cos(M_PI / 6), 0, 1000e3 * std::sin(M_PI / 6));
+    gnb.scenario = NTN_URBAN;
+    const int n = 20000;
+    int los = 0;
+    double sum = 0, sumSquares = 0, fadingPower = 0;
+    for (int i = 0; i < n; i++) {
+        MacNodeId id = MacNodeId(2049 + i);
+        StubNtnRadio ue(medium, id, antenna("ueAntenna"), false, ground);
+        ue.channelEndId = 100000 + i;
+        RadioLink link = hopLink(DL, cell, satellite, ue);
+        serviceProbe.dynamicLos() = true;
+        serviceProbe.shadowing() = false;
+        double plain = service->getAttenuation(link);
+        bool isLos = serviceProbe.losMap().at(link.stateKey()).los;
+        los += isLos;
+        serviceProbe.shadowing() = true;
+        double shadowing = service->getAttenuation(link) - plain;
+        // in units of the standard deviation: 4 dB in LOS, 6 dB in NLOS
+        shadowing /= isLos ? 4 : 6;
+        sum += shadowing;
+        sumSquares += shadowing * shadowing;
+        double base = service->getRSRP(link, 30)[0];
+        serviceProbe.fading() = true;
+        fadingPower += dBToLinear(service->getRSRP(link, 30)[i % numBands] - base);
+        serviceProbe.fading() = false;
+    }
+    // tolerances of about 4 standard errors
+    c.near("LOS probability at 30 degrees", (double)los / n, 0.493, 0.0145);
+    c.near("mean of the shadowing", sum / n, 0, 0.03);
+    c.near("standard deviation of the shadowing", std::sqrt(sumSquares / n), 1, 0.02);
+    c.near("mean power of the fading", fadingPower / n, 1, 0.03);
+}
+c.summary();
+
+%contains-regex: stdout
+checks=[0-9]+ failures=0
+
+%not-contains: stdout
+FAILED
