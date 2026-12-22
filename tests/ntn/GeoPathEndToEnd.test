@@ -1,0 +1,238 @@
+%description:
+The GEO scenario of simulations/nr/ntn_smoke, with probes in the PHYs at the two ends of the satellite
+path. In the same network a second UE of the same type is served by a terrestrial cell on the same carrier.
+
+Checked:
+- every frame, in both directions, arrives half a round trip after it was sent, plus its duration once;
+- the MAC is given the time the frame was sent as that of its reception, for the frames of a released link;
+- the UE measures the beacons over the satellite path;
+- traffic flows in the terrestrial cell, whose frames take no propagation delay;
+- frames that the gateway has not evaluated are an error for the gNodeB;
+- the satellite leaves the network with the frames of the cell in the air.
+
+%includes:
+#include <cmath>
+#include <map>
+#include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/phy/NtnPhyGnb.h"
+#include "simu5g/ntn/phy/NtnPhyUe.h"
+#include "simu5g/ntn/phy/packet/NtnAirFrame_m.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+// What the frames of one type had when they arrived
+struct Arrivals {
+    int count = 0;
+    int badDelays = 0;            // that are not of expectedDelay plus the duration
+    int badMacTimes = 0;          // for which the MAC is not given the time of transmission
+    simtime_t minAge = SIMTIME_MAX;
+
+    void add(NtnAirFrame *frame, const UserControlInfo *info, simtime_t expectedDelay)
+    {
+        simtime_t age = simTime() - frame->getOriginalTransmissionTime();
+        count++;
+        minAge = std::min(minAge, age);
+        if (std::fabs((age - expectedDelay - frame->getTransmissionDuration()).dbl()) > 1e-9)
+            badDelays++;
+        if (info != nullptr && info->getReceptionStartTime() != frame->getOriginalTransmissionTime())
+            badMacTimes++;
+    }
+};
+
+class ProbePhyUe : public NtnPhyUe
+{
+  public:
+    std::map<int, Arrivals> arrivals;
+    simtime_t expectedDelay;
+    int terrestrialFrames = 0;
+    double beaconRsrp = NAN;
+    NtnAirFrame *current = nullptr;
+
+  protected:
+    void handleAirFrame(cMessage *msg) override
+    {
+        current = dynamic_cast<NtnAirFrame *>(msg);
+        if (current == nullptr)
+            terrestrialFrames++;
+        else if (current->getAdditionalInfo().getFrameType() == BEACONPKT)
+            arrivals[BEACONPKT].add(current, nullptr, expectedDelay);
+        NtnPhyUe::handleAirFrame(msg);
+        current = nullptr;
+    }
+
+    void frameAccepted(UserControlInfo *info) override
+    {
+        NtnPhyUe::frameAccepted(info);
+        if (current != nullptr)
+            arrivals[info->getFrameType()].add(current, info, expectedDelay);
+    }
+
+    double computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *info) override
+    {
+        double rsrp = NtnPhyUe::computeReceivedBeaconPacketRssi(frame, info);
+        if (current != nullptr)
+            beaconRsrp = rsrp;
+        return rsrp;
+    }
+};
+Define_Module(ProbePhyUe);
+
+class ProbePhyGnb : public NtnPhyGnb
+{
+  public:
+    std::map<int, Arrivals> arrivals;
+    simtime_t expectedDelay;
+
+    void receiveUnevaluatedFrame(MacNodeId ueId)
+    {
+        UserControlInfo info;
+        info.setSourceId(ueId);
+        info.setDestId(nodeId_);
+        info.setFrameType(DATAPKT);
+        NtnAirFrame *frame = new NtnAirFrame("unevaluated");
+        frame->setAdditionalInfo(info);
+        frame->setOriginalTransmissionTime(0);
+        handleNtnAirFrame(frame);
+    }
+
+  protected:
+    bool handleControlPkt(UserControlInfo *info, AirFrame *frame) override
+    {
+        if (simTime() > SIMTIME_ZERO && frame->getAdditionalInfo().getCarrierFrequency() == getPrimaryChannelModel()->getCarrierFrequency())
+            arrivals[info->getFrameType()].add(check_and_cast<NtnAirFrame *>(frame), info, expectedDelay);
+        return NtnPhyGnb::handleControlPkt(info, frame);
+    }
+};
+Define_Module(ProbePhyGnb);
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.nodes.gNodeB;
+import simu5g.ntn.nodes.NtnNrUe;
+import simu5g.ntn.phy.NtnPhyGnb;
+import simu5g.ntn.phy.NtnPhyUe;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+simple ProbePhyUe extends NtnPhyUe
+{
+    @class(ProbePhyUe);
+}
+
+simple ProbePhyGnb extends NtnPhyGnb
+{
+    @class(ProbePhyGnb);
+}
+
+network Harness extends NtnGeo
+{
+    submodules:
+        terrestrialGnb: gNodeB;
+        terrestrialUe: NtnNrUe;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> terrestrialGnb.ppp;
+}
+
+%inifile: omnetpp.ini
+[Config EndToEnd]
+extends = GeoSat
+network = Harness
+sim-time-limit = 4s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+*.binder.printTrafficGeneratorConfig = false
+
+*.gnb.cellularNic.phy.typename = "ProbePhyGnb"
+*.*.cellularNic.nrPhy.typename = "ProbePhyUe"
+**.enableHandover = true
+# the beacons of a satellite cell are measured as RSRP, the default threshold is a SINR
+*.ue[0].**.minRssiDefault = false
+*.ue[0].**.minRssi = -150dB
+
+*.terrestrialGnb.mobility.initialX = 600m
+*.terrestrialGnb.mobility.initialY = 700m
+*.terrestrialUe.mobility.initialX = 650m
+*.terrestrialUe.mobility.initialY = 700m
+*.terrestrialUe.servingNodeId = 0
+*.terrestrialUe.nrServingNodeId = 2
+*.terrestrialUe.numApps = 1
+*.terrestrialUe.app[0].typename = "CbrReceiver"
+*.terrestrialUe.app[0].localPort = 10000
+*.server.numApps = 3
+*.server.app[2].typename = "CbrSender"
+*.server.app[2].localPort = 3090
+*.server.app[2].destAddress = "terrestrialUe"
+*.server.app[2].destPort = 10000
+*.server.app[2].startTime = 0.05s
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c EndToEnd
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *ue = check_and_cast<ProbePhyUe *>(network->getModuleByPath("ue[0].cellularNic.nrPhy"));
+auto *terrestrialUe = check_and_cast<ProbePhyUe *>(network->getModuleByPath("terrestrialUe.cellularNic.nrPhy"));
+auto *gnb = check_and_cast<ProbePhyGnb *>(network->getModuleByPath("gnb.cellularNic.phy"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+
+struct Counter : public cListener {
+    int count = 0;
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { count++; }
+    void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { count++; }
+    void receiveSignal(cComponent *, simsignal_t, double, cObject *) override { count++; }
+    void receiveSignal(cComponent *, simsignal_t, cObject *, cObject *) override { count++; }
+};
+Counter terrestrial;
+simsignal_t received = registerSignal("cbrReceivedBytes");
+network->getModuleByPath("terrestrialUe.app[0]")->subscribe(received, &terrestrial);
+simtime_t halfRoundTrip = ntnBinder->getRoundTripDelay(MacNodeId(1), MacNodeId(2049)) / 2;
+c.near("half round trip", halfRoundTrip.dbl(), 0.2533, 0.0001);
+ue->expectedDelay = gnb->expectedDelay = halfRoundTrip;
+
+wait(2.5);
+
+auto check = [&] (const char *end, std::map<int, Arrivals>& arrivals, LtePhyFrameType type) {
+    std::string what = std::string(end) + " " + phyFrameTypeToA(type) + ": ";
+    Arrivals& a = arrivals[type];
+    expect(what + "received", a.count > 0);
+    c.near(what + "with another delay", a.badDelays, 0, 0);
+    c.near(what + "with another time for the MAC", a.badMacTimes, 0, 0);
+};
+for (auto type : { BEACONPKT, HARQPKT, GRANTPKT, RACPKT })
+    check("DL", ue->arrivals, type);
+for (auto type : { RACPKT })
+    check("UL", gnb->arrivals, type);
+
+c.near("beacon RSRP", ue->beaconRsrp, -115, 35);
+
+expect("terrestrial traffic", terrestrial.count > 200);
+expect("terrestrial frames", terrestrialUe->terrestrialFrames > 0 && terrestrialUe->arrivals.empty());
+
+bool thrown = false;
+try { cContextSwitcher context(gnb); gnb->receiveUnevaluatedFrame(MacNodeId(2049)); } catch (cRuntimeError& e) { thrown = true; std::cout << "error: " << e.what() << std::endl; }
+expect("no reception result from the gateway", thrown);
+
+// Frames for the satellite, and frames that it has relayed, are in the air when it leaves
+int served = terrestrial.count;
+cModule *satellite = network->getSubmodule("satellite");
+satellite->callFinish();
+satellite->deleteModule();
+expect("no association without the satellite", ntnBinder->getGnbAssociation(MacNodeId(1)) == nullptr);
+wait(1.2);
+expect("the terrestrial cell goes on", terrestrial.count > served + 100);
+c.summary();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

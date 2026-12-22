@@ -1,0 +1,41 @@
+//
+//                  Simu5G
+//
+// Copyright (C) 2012-2021 Giovanni Nardini, Giovanni Stea, Antonio Virdis et al. (University of Pisa)
+// Copyright (C) 2022-2026 Giovanni Nardini, Giovanni Stea et al. (University of Pisa)
+//
+// This file is part of a software released under the license included in file
+// "license.pdf". Please read LICENSE and README files before using it.
+// The above files and the present reference are part of the software itself,
+// and cannot be removed from it.
+//
+
+package simu5g.ntn.phy;
+
+import simu5g.stack.phy.PhyUe;
+
+//
+// The NR PHY of a UE that can be served through a transparent satellite. The
+// frames for a cell of an ~NtnGNodeB leave towards the satellite of the cell,
+// and the frames that arrive from it are received over both hops of the path.
+// With a terrestrial cell it works as ~PhyUe.
+//
+simple NtnPhyUe extends PhyUe
+{
+    parameters:
+        @class("NtnPhyUe");
+        string ntnBinderModule = default("ntnBinder");
+        string ntnAntennaModelModule = default("^.ntnAntennaModel"); // The antenna the UE uses on the service link
+
+        // The propagation delay of the hop to the satellite: the parameters have the names,
+        // the defaults and the meaning of those of ~NtnPhyBase, so that one assignment with
+        // a wildcard configures every radio of the path.
+        bool useGeometricPropagationDelay = default(true);
+        double maxHopPropagationDelay @unit(s) = default(150ms);
+        double propagationDelayReportThreshold @unit(s) = default(0.1ms);
+
+        @signal[ntnHopPropagationDelay];
+        @statistic[ntnHopPropagationDelay](title="Propagation delay of the hops this radio transmits on"; unit="s"; source="ntnHopPropagationDelay"; record=mean,min,max,vector);
+        @signal[ntnHopSlantRange];
+        @statistic[ntnHopSlantRange](title="Slant range of the hops this radio transmits on"; unit="m"; source="ntnHopSlantRange"; record=mean,min,max,vector);
+}

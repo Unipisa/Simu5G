@@ -1,0 +1,135 @@
+//
+//                  Simu5G
+//
+// Copyright (C) 2012-2021 Giovanni Nardini, Giovanni Stea, Antonio Virdis et al. (University of Pisa)
+// Copyright (C) 2022-2026 Giovanni Nardini, Giovanni Stea et al. (University of Pisa)
+//
+// This file is part of a software released under the license included in file
+// "license.pdf". Please read LICENSE and README files before using it.
+// The above files and the present reference are part of the software itself,
+// and cannot be removed from it.
+//
+
+#include "simu5g/ntn/phy/NtnPhyUe.h"
+
+#include <numeric>
+
+#include "simu5g/common/RxTrace.h"
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "simu5g/ntn/phy/NtnPhyGnb.h"
+#include "simu5g/ntn/phy/channelmodel/NtnStochasticChannelModel.h"
+#include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
+#include "simu5g/ntn/phy/packet/NtnAirFrame_m.h"
+#include "simu5g/stack/phy/radio/RadioTransmissionRequest.h"
+
+namespace simu5g {
+
+using namespace omnetpp;
+
+Define_Module(NtnPhyUe);
+
+void NtnPhyUe::initialize(int stage)
+{
+    PhyUe::initialize(stage);
+    if (stage == inet::INITSTAGE_LOCAL) {
+        ntnBinder_.reference(this, "ntnBinderModule", true);
+        ntnAntennaModel_.reference(this, "ntnAntennaModelModule", true);
+        ntnRadioMedium_ = check_and_cast<NtnRadioMedium *>(radioMedium_.get());
+        propagationDelay_.initialize(this, GeographicReferenceSystemAccess().get());
+    }
+}
+
+NtnPhyGnb *NtnPhyUe::findNtnCellPhy(MacNodeId cellId) const
+{
+    return cellId == NODEID_NONE ? nullptr : dynamic_cast<NtnPhyGnb *>(binder_->getPhyByNodeId(cellId));
+}
+
+void NtnPhyUe::sendUnicast(AirFrame *frame, simtime_t duration)
+{
+    MacNodeId cellId = check_and_cast<UserControlInfo *>(frame->getControlInfo())->getDestId();
+    if (findNtnCellPhy(cellId) == nullptr) {
+        PhyUe::sendUnicast(frame, duration);
+        return;
+    }
+
+    const GnbNtnAssociation *association = ntnBinder_->getGnbAssociation(cellId);
+    if (association == nullptr) {
+        EV << "NtnPhyUe::sendUnicast - cell " << cellId << " has no satellite: " << frame->getName() << " deleted" << endl;
+        delete frame;
+        return;
+    }
+
+    NtnAirFrame *ntnFrame = NtnAirFrame::convert(frame, duration);
+    ntnFrame->setRadioTransmitterId(nodeId_);
+
+    IRadioEndpoint *satellite = ntnRadioMedium_->findRadioOnLink(association->satelliteId, false);
+    auto *request = new RadioTransmissionRequest();
+    request->sender = this;
+    request->cellId = cellId;
+    request->targets.push_back(ntnBinder_->getRelayNode(association->satelliteId)->gate("serviceLinkRadioIn"));
+    request->duration = duration;
+    request->propagationDelay = propagationDelay_.computeHopDelay(getCoord(), satellite->getCoord(), nodeId_, association->satelliteId);
+    ntnFrame->setControlInfo(request);
+    send(ntnFrame, radioOutGate_);
+}
+
+void NtnPhyUe::handleAirFrame(cMessage *msg)
+{
+    auto *ntnFrame = dynamic_cast<NtnAirFrame *>(msg);
+    if (ntnFrame == nullptr) {
+        PhyUe::handleAirFrame(msg);
+        return;
+    }
+    if (!ntnRadioMedium_->isReceptionPossible(ntnFrame, false)) {
+        EV << "NtnPhyUe::handleAirFrame - the satellite or the gNodeB of " << msg->getName() << " has left the network: deleted" << endl;
+        delete msg;
+        return;
+    }
+    ntnFrameTransmissionTime_ = ntnFrame->getOriginalTransmissionTime();
+    PhyUe::handleAirFrame(msg);
+    ntnFrameTransmissionTime_ = -1;
+}
+
+void NtnPhyUe::frameAccepted(UserControlInfo *lteInfo)
+{
+    PhyUe::frameAccepted(lteInfo);
+
+    // By this time the MAC tells the frames of a link that has been released since. The path is long:
+    // a frame sent before the release starts to arrive well after it
+    if (ntnFrameTransmissionTime_ >= SIMTIME_ZERO)
+        lteInfo->setReceptionStartTime(ntnFrameTransmissionTime_);
+}
+
+ChannelModelBase *NtnPhyUe::getChannelModel(GHz carrierFreq)
+{
+    ChannelModelBase *channelModel = PhyUe::getChannelModel(carrierFreq);
+    if (channelModel == nullptr || ntnFrameTransmissionTime_ < SIMTIME_ZERO)
+        return channelModel;
+    return ntnRadioMedium_->getNtnChannelModel(channelModel->getCarrierFrequency(), false);
+}
+
+double NtnPhyUe::computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *lteInfo)
+{
+    if (dynamic_cast<NtnAirFrame *>(frame) == nullptr)
+        return PhyUe::computeReceivedBeaconPacketRssi(frame, lteInfo);
+
+    RxTrace::WhatIf whatIf(radioMedium_->getRxTrace(), "BEACON", lteInfo->getCarrierFrequency(), DL);
+    if (whatIf.isActive())
+        whatIf.setLink(RxTrace::nameOf(binder_, lteInfo->getSourceId()), RxTrace::nameOf(this), RxTrace::ratOf(nodeId_));
+    std::vector<double> rsrp = radioMedium_->computeReceptionRsrp(this, frame);
+    whatIf.finish(rsrp);
+    return std::accumulate(rsrp.begin(), rsrp.end(), 0.0) / rsrp.size();
+}
+
+void NtnPhyUe::sendFeedback(LteFeedbackDoubleVector fbDl, LteFeedbackDoubleVector fbUl, FeedbackRequest req)
+{
+    if (findNtnCellPhy(servingNodeId_) != nullptr) {
+        // it would have the gNodeB compute the CQI from the channel of the moment it arrives, without
+        // the age that a measurement has at the end of the satellite path
+        EV << "NtnPhyUe::sendFeedback - no feedback request to a cell served through a satellite" << endl;
+        return;
+    }
+    PhyUe::sendFeedback(fbDl, fbUl, req);
+}
+
+} // namespace simu5g

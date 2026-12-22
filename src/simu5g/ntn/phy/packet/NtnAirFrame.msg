@@ -56,6 +56,20 @@ packet NtnAirFrame extends AirFrame
 
 cplusplus(NtnAirFrame) {{
   public:
+    /**
+     * Turns the frame that the PHY at an end of the satellite path is about to send, for the given
+     * duration, into one that can cross the path. Takes ownership of the frame, whose control info
+     * moves into the additional info.
+     */
+    static NtnAirFrame *convert(AirFrame *frame, omnetpp::simtime_t duration);
+
+    /** The gNodeB at the end of the path: the source of a downlink frame, the destination of an uplink one. */
+    MacNodeId getCellId() const
+    {
+        const UserControlInfo& info = getAdditionalInfo();
+        return getNodeTypeById(info.getSourceId()) == NODEB ? info.getSourceId() : info.getDestId();
+    }
+
     bool hasRelayHopSinr() const { return getRelayHopSinrArraySize() > 0; }
 
     void clearRelayHopSinr() { setRelayHopSinrArraySize(0); }
@@ -131,4 +145,17 @@ cplusplus(NtnAirFrame) {{
         setGatewayReceptionResult(false);
         setGatewayReceptionResultValid(false);
     }
+}}
+
+cplusplus(cc) {{
+NtnAirFrame *NtnAirFrame::convert(AirFrame *frame, omnetpp::simtime_t duration)
+{
+    auto *ntnFrame = new NtnAirFrame(frame->getName(), frame->getKind());
+    ntnFrame->AirFrame::operator=(*frame);
+    ntnFrame->setAdditionalInfo(*omnetpp::check_and_cast<UserControlInfo *>(frame->getControlInfo()));
+    ntnFrame->setOriginalTransmissionTime(omnetpp::simTime());
+    ntnFrame->setTransmissionDuration(duration);
+    delete frame;
+    return ntnFrame;
+}
 }}

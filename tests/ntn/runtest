@@ -37,6 +37,6 @@ echo
 
 # The NED path is relative to work/<testname>/, the working directory of each test run
 opp_test run -p ntntests$D $OPT -v $TESTFILES \
-    -a -n .:$SIMU5G_ROOT/src:$INET_ROOT/src || exit 1
+    -a -n .:$SIMU5G_ROOT/simulations:$SIMU5G_ROOT/src:$INET_ROOT/src || exit 1
 echo
 echo Results can be found in ./work

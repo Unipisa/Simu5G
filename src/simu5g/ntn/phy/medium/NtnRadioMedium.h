@@ -22,6 +22,7 @@
 
 namespace simu5g {
 
+class NtnAirFrame;
 class NtnStochasticChannelModel;
 
 /**
@@ -51,6 +52,12 @@ class NtnRadioMedium : public CellularRadioMedium
      * service one also for the feeder link; nullptr if the network has no such carrier.
      */
     virtual NtnStochasticChannelModel *getNtnChannelModel(GHz carrierFrequency, bool feederLink) const;
+
+    /**
+     * Whether the reception of a frame can be evaluated: not if the node that transmitted it on the
+     * given link, or the gNodeB of its cell, has left the network while the frame was in the air.
+     */
+    virtual bool isReceptionPossible(const NtnAirFrame *frame, bool feederLink) const;
 
     std::vector<double> computeReceptionRsrp(IRadioEndpoint *receiver, AirFrame *frame) override;
 };

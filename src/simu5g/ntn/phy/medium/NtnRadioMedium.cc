@@ -92,6 +92,11 @@ ChannelModelBase *NtnRadioMedium::getWhatIfChannelModel(IRadioEndpoint *receiver
     return channelModel;
 }
 
+bool NtnRadioMedium::isReceptionPossible(const NtnAirFrame *frame, bool feederLink) const
+{
+    return findRadioOnLink(frame->getRadioTransmitterId(), feederLink) != nullptr && findRadio(frame->getCellId()) != nullptr;
+}
+
 std::vector<double> NtnRadioMedium::computeReceptionRsrp(IRadioEndpoint *receiver, AirFrame *frame)
 {
     auto *ntnRadio = dynamic_cast<INtnRadioEndpoint *>(receiver);

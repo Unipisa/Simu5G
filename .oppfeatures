@@ -31,7 +31,8 @@
   initiallyEnabled = "false"
   requires = ""
   labels = ""
-  nedPackages = "simu5g.ntn"
+  nedPackages = "simu5g.ntn
+                 simu5g.simulations.nr.ntn_smoke"
   extraSourceFolders = ""
   compileFlags = ""
   linkerFlags = ""
