@@ -12,6 +12,7 @@
 #include "simu5g/stack/mac/scheduler/NtnSchedulerGnbUl.h"
 
 #include "simu5g/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/stack/mac/amc/LteAmc.h"
 
 namespace simu5g {
 
@@ -33,6 +34,53 @@ void NtnSchedulerGnbUl::initialize(int stage)
                     "one has had time to arrive, and it measures that in the reception slots only that "
                     "MAC books. Use NrSchedulerGnbUl on a terrestrial cell.", getFullPath().c_str());
     }
+}
+
+bool NtnSchedulerGnbUl::racschedule(GHz carrierFrequency, BandLimitVector *bandLim)
+{
+    auto pending = racStatus_.find(carrierFrequency);
+    if (pending == racStatus_.end() || pending->second.empty())
+        return NrSchedulerGnbUl::racschedule(carrierFrequency, bandLim);
+
+    // CQI 1 maps to MCS 0, the most robust one and always within the sixteen MCS indices a
+    // random-access response can signal (TS 38.213 clause 8.2).
+    static const std::vector<Cqi> msg3Cqi = {1};
+
+    LteAmc *amc = mac_->getAmc();
+    size_t firstSaved = savedTxParams_.size();
+
+    // The AMC keeps the parameters it is given, so the allocation in the parent, the grant
+    // size and the MCS in the grant all follow from this one replacement.
+    for (const auto& [nodeId, requested] : pending->second) {
+        savedTxParams_.push_back({nodeId, carrierFrequency, amc->computeTxParams(nodeId, UL, carrierFrequency)});
+        UserTxParams msg3Params = savedTxParams_.back().txParams;
+        msg3Params.writeCqi(msg3Cqi);
+        amc->setTxParams(nodeId, UL, msg3Params, carrierFrequency);
+    }
+
+    bool spaceEnded = NrSchedulerGnbUl::racschedule(carrierFrequency, bandLim);
+
+    // The parent has cleared the requests, served or not.
+    const LteMacScheduleList& scheduled = scheduleList_[carrierFrequency];
+    for (size_t i = firstSaved; i < savedTxParams_.size(); ++i) {
+        MacNodeId nodeId = savedTxParams_[i].nodeId;
+        if (scheduled.find({MacCid(nodeId, SHORT_BSR), 0}) != scheduled.end())
+            // Nothing else for this UE in this slot: one grant is sent per UE and slot, so
+            // retransmissions or data would end up in it, at the MCS chosen for Msg3.
+            allocatedCws_[nodeId] = savedTxParams_[i].txParams.getLayers().size();
+        else
+            signalRac(nodeId, carrierFrequency); // no block left: every response needs a grant
+    }
+
+    return spaceEnded;
+}
+
+void NtnSchedulerGnbUl::restoreTxParams()
+{
+    for (auto& saved : savedTxParams_)
+        mac_->getAmc()->setTxParams(saved.nodeId, UL, saved.txParams, saved.carrierFrequency);
+
+    savedTxParams_.clear();
 }
 
 unsigned int NtnSchedulerGnbUl::schedulePerAcidRtx(MacNodeId nodeId, GHz carrierFrequency, Codeword cw,

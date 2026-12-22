@@ -18,6 +18,7 @@
 #include "simu5g/stack/mac/packet/LteSchedulingGrant.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqBufferRx.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqProcessRx.h"
+#include "simu5g/stack/mac/scheduler/NtnSchedulerGnbUl.h"
 
 namespace simu5g {
 
@@ -132,6 +133,14 @@ void NtnNrMacGnb::macPduUnmake(cPacket *pktAux)
     ntnHeardFrom_.insert(pkt->getTag<UserControlInfo>()->getSourceId());
 
     NrMacGnb::macPduUnmake(pktAux);
+}
+
+void NtnNrMacGnb::sendGrants(std::map<GHz, LteMacScheduleList> *scheduleList)
+{
+    NrMacGnb::sendGrants(scheduleList);
+
+    // The parent sizes each grant from the AMC, so Msg3 parameters must last until here.
+    check_and_cast<NtnSchedulerGnbUl *>(enbSchedulerUl_)->restoreTxParams();
 }
 
 void NtnNrMacGnb::sendLowerPackets(cPacket *pktAux)

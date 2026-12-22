@@ -14,7 +14,9 @@
 
 #include <map>
 #include <utility>
+#include <vector>
 
+#include "simu5g/stack/mac/amc/UserTxParams_m.h"
 #include "simu5g/stack/mac/scheduler/NrSchedulerGnbUl.h"
 
 namespace simu5g {
@@ -35,12 +37,28 @@ class NtnSchedulerGnbUl : public NrSchedulerGnbUl
     // further retransmission grant may be issued.
     std::map<inet::GHz, std::map<MacNodeId, std::map<std::pair<unsigned char, Codeword>, int64_t>>> ntnGrantedRtx_;
 
+    // Transmission parameters replaced by the Msg3 ones in this slot, to be put back by
+    // restoreTxParams(). Empty in every slot without a random access.
+    struct SavedTxParams {
+        MacNodeId nodeId;
+        inet::GHz carrierFrequency;
+        UserTxParams txParams;
+    };
+    std::vector<SavedTxParams> savedTxParams_;
+
     void initialize(int stage) override;
+
+    // Grants Msg3 at a fixed robust MCS rather than at the UE's reported CQI.
+    bool racschedule(inet::GHz carrierFrequency, BandLimitVector *bandLim = nullptr) override;
 
     // Returns zero ("not scheduled") while a retransmission grant for this process is
     // already in flight.
     unsigned int schedulePerAcidRtx(MacNodeId nodeId, GHz carrierFrequency, Codeword cw, unsigned char acid,
             std::vector<BandLimit> *bandLim = nullptr, Remote antenna = MACRO, bool limitBl = false) override;
+
+  public:
+    // Ends the effect of racschedule() on the AMC. Called once this slot's grants are sent.
+    void restoreTxParams();
 };
 
 } //namespace

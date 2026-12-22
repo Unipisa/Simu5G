@@ -13,8 +13,9 @@ package simu5g.stack.mac.scheduler;
 
 //
 // NR gNodeB uplink scheduler for a cell served through a transparent NTN path. It is
-// ~NrSchedulerGnbUl with one change: a HARQ process with a retransmission grant already
-// in flight gets no further grant until that one has had time to arrive.
+// ~NrSchedulerGnbUl with two changes: a HARQ process with a retransmission grant already
+// in flight gets no further grant until that one has had time to arrive, and the grant
+// that answers a random access uses a fixed robust MCS.
 //
 // The inherited scheduler re-grants every corrupted process every slot, which costs at
 // most a grant or two terrestrially (~2 slots to hear back) but hundreds over a
@@ -22,6 +23,12 @@ package simu5g.stack.mac.scheduler;
 // suppression window is one grant offset (~NtnNrMacGnb), since that is when the gNodeB
 // learns whether the retransmission succeeded. Filter lives in schedulePerAcidRtx():
 // returning zero is what the caller already reads as "not scheduled".
+//
+// The second change follows from the Msg3 grant being part of the random-access response
+// (TS 38.321 clause 5.1.4): the gNodeB sends it before knowing which UE the preamble came
+// from, so it cannot use that UE's CQI. The inherited scheduler does, and grants zero bytes
+// to a UE whose last reported CQI is 0. Here Msg3 always gets MCS 0 and enough resource
+// blocks to carry a buffer status report.
 //
 simple NtnSchedulerGnbUl extends NrSchedulerGnbUl
 {

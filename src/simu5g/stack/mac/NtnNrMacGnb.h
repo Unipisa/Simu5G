@@ -56,6 +56,7 @@ class NtnNrMacGnb : public NrMacGnb
     void handleSelfMessage() override;
     void sendLowerPackets(omnetpp::cPacket *pkt) override;
     void macPduUnmake(omnetpp::cPacket *pkt) override;
+    void sendGrants(std::map<inet::GHz, LteMacScheduleList> *scheduleList) override;
     void refreshNtnGrantTiming();
 
     // A UE's own delay once heard from, else the cell bound.
