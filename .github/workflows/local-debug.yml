@@ -50,7 +50,8 @@ jobs:
           echo "::group::Installing dependency packages"
           sudo apt update
           sudo apt install -y --no-install-recommends git wget curl ca-certificates make \
-            ccache clang lld gdb bison flex perl doxygen graphviz libxml2-dev zlib1g-dev python3
+            ccache clang lld gdb bison flex perl doxygen graphviz libxml2-dev zlib1g-dev python3 \
+            pkg-config libgeographiclib-dev
           echo "::endgroup::"
 
           echo "::group::Configuring ccache"
@@ -96,6 +97,7 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::Making Simu5G Makefiles"
+          opp_featuretool enable Simu5G_NTN
           make makefiles
           echo "::endgroup::"
 

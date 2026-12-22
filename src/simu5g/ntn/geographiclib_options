@@ -1,0 +1,23 @@
+#! /bin/sh
+#
+# Prints the opp_makemake options needed to use GeographicLib. In order of preference:
+#  - GEOGRAPHICLIB_ROOT: source folder of a GeographicLib built in its BUILD subfolder
+#  - a "geographiclib" folder of that kind next to the Simu5G folder
+#  - the library installed in the system
+#
+if [ -z "$GEOGRAPHICLIB_ROOT" ]; then
+    SIBLING=$(cd "$(dirname "$0")/../../../.." && pwd)/geographiclib
+    if [ -d "$SIBLING/BUILD/src" ]; then GEOGRAPHICLIB_ROOT=$SIBLING; fi
+fi
+
+if [ -n "$GEOGRAPHICLIB_ROOT" ]; then
+    # The generated header (Config.h) is in BUILD/include
+    echo "-I$GEOGRAPHICLIB_ROOT/include -I$GEOGRAPHICLIB_ROOT/BUILD/include -L$GEOGRAPHICLIB_ROOT/BUILD/src -lGeographicLib"
+    exit
+fi
+
+LIBRARY=$(pkg-config --libs-only-l geographiclib 2>/dev/null)
+# Some versions install a geographiclib.pc with an unexpanded library name
+case "$LIBRARY" in ""|*@*) LIBRARY=-lGeographicLib;; esac
+LIBDIR=$(pkg-config --variable=libdir geographiclib 2>/dev/null)
+echo "$(pkg-config --cflags-only-I geographiclib 2>/dev/null) ${LIBDIR:+-L$LIBDIR} $LIBRARY"

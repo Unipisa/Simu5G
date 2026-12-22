@@ -1,0 +1,36 @@
+%description:
+Conversions between geodetic (WGS84) and Earth-centered (ECEF) coordinates, elevation angle and
+slant range. The ECEF positions and the elevation come from the closed-form conversion evaluated
+outside the model, from the two defining constants of WGS84. The slant ranges are those of TR 38.821
+table 4.2-2 for a minimum elevation of 10 degrees; the model uses the equatorial Earth radius and
+not the mean one, hence the 0.02% tolerance.
+
+%includes:
+#include "simu5g/ntn/common/GeoUtils.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+using inet::Coord;
+static inet::GeoCoord geo(double lat, double lon, double alt) { return inet::GeoCoord(inet::deg(lat), inet::deg(lon), inet::m(alt)); }
+
+%activity:
+ntntest::Checker c;
+c.near("equator", ecefFromWgs84(geo(0, 0, 0)), Coord(6378137, 0, 0), 1e-3);
+c.near("pole", ecefFromWgs84(geo(90, 0, 0)), Coord(0, 0, 6356752.3142), 1e-3);
+c.near("pisa", ecefFromWgs84(geo(43.7, 10.4, 0)), Coord(4542692.0963, 833740.0166, 4384053.4978), 1e-3);
+c.near("sydney", ecefFromWgs84(geo(-33.9, 151.2, 1000)), Coord(-4644673.3727, 2553430.7946, -3537803.0930), 1e-3);
+Coord geoSat = ecefFromWgs84(geo(0, 25, 35786e3));
+c.near("geo", geoSat, Coord(38213685.6968, 17819334.2867, 0), 1e-3);
+
+Coord pisa = ecefFromWgs84(geo(43.7, 10.4, 0));
+c.near("elevation", computeElevationFromEcefEndpoints(geo(43.7, 10.4, 0), pisa, geoSat), 37.53498444, 1e-6);
+c.near("elevation of the zenith", computeElevationFromEcefEndpoints(geo(43.7, 10.4, 0), pisa, ecefFromWgs84(geo(43.7, 10.4, 600e3))), 90, 1e-4);
+
+c.near("slant range, zenith", computeSlantRangeAtElevation(600e3, 90), 600e3, 1e-3);
+c.near("slant range, GEO at 10 deg", computeSlantRangeAtElevation(35786e3, 10), 40581e3, 40581e3 * 2e-4);
+c.near("slant range, LEO-600 at 10 deg", computeSlantRangeAtElevation(600e3, 10), 1932e3, 1932e3 * 2e-4);
+c.summary();
+
+%contains: stdout
+checks=20 failures=0

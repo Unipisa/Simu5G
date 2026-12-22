@@ -1,0 +1,124 @@
+%description:
+GeoSatMobility and LeoSatMobility place their satellite, through GeographicReferenceSystem, where it
+is on the Earth. The GEO position is the closed-form one of Wgs84Ecef.test. The LEO ones are those of
+the NTN model before it was ported to Simu5G v1.9.0 (the ntn_smoke TLE, seen at 13:55:40 UTC); in
+between them the Earth-fixed velocity is compared with the displacement over 1 s. A position is also
+converted to the simulation frame and back.
+
+%#--------------------------------------------------------------------------------------------------------------
+%file: test.ned
+
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+import simu5g.ntn.mobility.satellite.GeoSatMobility;
+import simu5g.ntn.mobility.satellite.LeoSatMobility;
+
+simple PositionProbe
+{
+    @class(PositionProbe);
+}
+
+module Sat
+{
+    submodules:
+        mobility: <> like inet.mobility.contract.IMobility;
+}
+
+network SatelliteMobilityTest
+{
+    submodules:
+        geoRef: GeographicReferenceSystem;
+        geo: Sat { mobility.typename = "GeoSatMobility"; }
+        leo: Sat { mobility.typename = "LeoSatMobility"; }
+        probe: PositionProbe;
+}
+
+%#--------------------------------------------------------------------------------------------------------------
+%file: PositionProbe.cc
+#include "inet/mobility/contract/IMobility.h"
+#include "simu5g/ntn/common/GeoUtils.h"
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "NtnChecker.h"
+
+using namespace omnetpp;
+using namespace simu5g;
+using inet::Coord;
+
+namespace SatelliteMobility {   // the test's NED namespace (opp_test)
+
+class PositionProbe : public cSimpleModule
+{
+    ntntest::Checker c;
+    Coord lastLeo;
+
+    Coord position(const char *node)
+    {
+        auto *mobility = check_and_cast<inet::IMobility *>(getModuleByPath(node)->getSubmodule("mobility"));
+        return mobility->getCurrentPosition();
+    }
+
+    Coord ecef(const char *node)
+    {
+        return ecefFromWgs84(GeographicReferenceSystemAccess().get()->wgs84FromOmnet(position(node)));
+    }
+
+  protected:
+    void initialize() override
+    {
+        for (double t : {0.5, 14.5, 15.5, 29.5})
+            scheduleAt(t, new cMessage());
+    }
+
+    void handleMessage(cMessage *msg) override
+    {
+        delete msg;
+        auto *reference = GeographicReferenceSystemAccess().get();
+        if (simTime() == 0.5) {
+            c.near("geo", ecef("<root>.geo"), Coord(38213685.6968, 17819334.2867, 0), 1e-3);
+            c.near("leo at 0 s", ecef("<root>.leo"), Coord(4782628.3376851166, 1395411.3022384853, 4515498.5083706118), 1e-3);
+            Coord point(1234, -5678, 90);
+            c.near("round trip", reference->omnetFromWgs84(reference->wgs84FromOmnet(point)), point, 1e-6);
+        }
+        else if (simTime() == 14.5)
+            lastLeo = position("<root>.leo");
+        else if (simTime() == 15.5) {
+            c.near("leo at 15 s", ecef("<root>.leo"), Coord(4702400.5832032263, 1421944.7769969397, 4590658.3600781104), 1e-3);
+            auto *mobility = check_and_cast<inet::IMobility *>(getModuleByPath("<root>.leo.mobility"));
+            // The velocity at 15 s, against the mean one between 14 and 15 s: they differ by half the
+            // acceleration, below 10 m/s^2
+            c.near("leo velocity", (position("<root>.leo") - lastLeo - mobility->getCurrentVelocity()).length(), 0, 5);
+        }
+        else {
+            c.near("leo at 29 s", ecef("<root>.leo"), Coord(4626328.7880658777, 1446492.8629120653, 4659584.8119072989), 1e-3);
+            c.summary();
+        }
+    }
+};
+
+Define_Module(PositionProbe);
+
+} // namespace
+
+%#--------------------------------------------------------------------------------------------------------------
+%inifile: omnetpp.ini
+[General]
+network = SatelliteMobilityTest
+sim-time-limit = 30s
+*.geoRef.referenceLatitude = 43.7deg
+*.geoRef.referenceLongitude = 10.4deg
+# StationaryMobility needs a finite position before GeoSatMobility replaces it, and must not take
+# the position back from the display string
+*.geo.mobility.initFromDisplayString = false
+*.geo.mobility.updateFromDisplayString = false
+*.geo.mobility.initialX = 0m
+*.geo.mobility.initialY = 0m
+*.geo.mobility.initialZ = 0m
+*.geo.mobility.initialLongitude = 25deg
+*.leo.mobility.satelliteName = "space_Veins-1"
+*.leo.mobility.tleLine1 = "1 51472U 22010S   22053.00000000  .00000000  00000+0  00000-0 0  9995"
+*.leo.mobility.tleLine2 = "2 51472  70.0000 000.0000 0000000  00.0000 000.0000 15.73209361  2401"
+*.leo.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-55-40"
+*.leo.mobility.updateInterval = 1s
+
+%#--------------------------------------------------------------------------------------------------------------
+%contains: stdout
+checks=16 failures=0

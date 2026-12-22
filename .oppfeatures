@@ -24,4 +24,16 @@
   compileFlags = ""
   linkerFlags = ""
  />
+ <feature
+  id="Simu5G_NTN"
+  name="Simu5G NTN"
+  description = "Non-terrestrial networks: NR access through a transparent satellite (requires GeographicLib)"
+  initiallyEnabled = "false"
+  requires = ""
+  labels = ""
+  nedPackages = "simu5g.ntn"
+  extraSourceFolders = ""
+  compileFlags = ""
+  linkerFlags = ""
+ />
 </features>

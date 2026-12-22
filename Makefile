@@ -1,7 +1,7 @@
 FEATURETOOL = opp_featuretool
 FEATURES_H = src/simu5g/common/features.h
 
-.PHONY: all clean cleanall makefiles checkenvir checkmakefiles dist neddoc tests unittests moduletests physicstests
+.PHONY: all clean cleanall makefiles checkenvir checkmakefiles dist neddoc tests unittests moduletests physicstests ntntests
 
 all: makefiles $(FEATURES_H)
 	@cd src && $(MAKE)
@@ -18,6 +18,9 @@ moduletests: all
 physicstests: all
 	@cd tests/physics && ./runtest
 
+ntntests: all
+	@cd tests/ntn && ./runtest
+
 clean: makefiles
 	@cd src && $(MAKE) clean
 
@@ -32,6 +35,8 @@ cleanall: makefiles
 MAKEMAKE_OPTIONS := $(shell sed -n 's/.*makemake-options\s*=\s*"\([^"]*\)".*/\1/p' .oppbuildspec | sed 's/--meta:export-include-path/-I./g' | sed 's/--deep/-f --deep/g' | sed 's/ --meta:[^ ]*//g')
 # add also options derived from enabled features
 MAKEMAKE_OPTIONS := $(MAKEMAKE_OPTIONS) $(shell $(FEATURETOOL) options -f -l) -KINET_PROJ=$(INET_ROOT) -DINET_IMPORT -I. -I$$\(INET_PROJ\)/src -L$$\(INET_PROJ\)/src -lINET$$\(D\)
+# the NTN feature needs GeographicLib
+MAKEMAKE_OPTIONS += $(shell $(FEATURETOOL) -q isenabled Simu5G_NTN && src/simu5g/ntn/geographiclib_options)
 
 makefiles:
 	@$(info *** CREATING Makefile with:)

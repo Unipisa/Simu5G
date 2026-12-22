@@ -1,0 +1,42 @@
+#! /bin/sh
+#
+# usage: runtest [<testfile>...]
+# without args, runs all *.test files in the current directory
+#
+# Tests of the NTN package. They need the Simu5G_NTN feature, so they are not
+# among those of tests/unit and tests/module, which are built without it.
+#
+# Requires SIMU5G_ROOT and INET_ROOT to be set (source the setenv scripts of
+# both projects first), and the Simu5G and INET shared libraries to be built.
+#
+
+MODE=${MODE:-release}
+if [ "$MODE" = "debug" ]; then D="_dbg"; else D=""; fi
+
+TESTFILES=$*
+if [ "x$TESTFILES" = "x" ]; then TESTFILES='*.test'; fi
+
+if [ "x$SIMU5G_ROOT" = "x" ]; then echo "Error: SIMU5G_ROOT is not set"; exit 1; fi
+if [ "x$INET_ROOT" = "x" ]; then echo "Error: INET_ROOT is not set"; exit 1; fi
+if ! (cd $SIMU5G_ROOT && opp_featuretool -q isenabled Simu5G_NTN); then
+    echo "Error: the Simu5G_NTN feature is disabled, enable it with 'opp_featuretool enable Simu5G_NTN' and rebuild"; exit 1
+fi
+
+mkdir -p work
+
+opp_test gen $OPT -v $TESTFILES || exit 1
+echo
+
+(cd work && opp_makemake -f --deep -o ntntests -DINET_IMPORT \
+     -I../lib -I$SIMU5G_ROOT/src -I$INET_ROOT/src \
+     -L$SIMU5G_ROOT/src -lsimu5g'$(D)' \
+     -L$INET_ROOT/src -lINET'$(D)' \
+     $($SIMU5G_ROOT/src/simu5g/ntn/geographiclib_options) \
+ && make MODE=$MODE -j$(getconf _NPROCESSORS_ONLN)) || exit 1
+echo
+
+# The NED path is relative to work/<testname>/, the working directory of each test run
+opp_test run -p ntntests$D $OPT -v $TESTFILES \
+    -a -n .:$SIMU5G_ROOT/src:$INET_ROOT/src || exit 1
+echo
+echo Results can be found in ./work

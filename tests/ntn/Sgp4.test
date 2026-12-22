@@ -1,0 +1,43 @@
+%description:
+The SGP4 propagator and the rotation from TEME, the frame SGP4 works in, to Earth-fixed axes, against
+the published values of Vallado et al., "Revisiting Spacetrack Report #3" (AIAA 2006-6753): satellite
+00005 of its verification set, and the TEME to PEF example of its appendix C. The polar motion of the
+latter is left out, as LeoSatMobility does.
+
+%includes:
+#include <vector>
+#include "simu5g/ntn/mobility/satellite/SGP4.h"
+#include "simu5g/ntn/mobility/satellite/TEME2ITRF.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+using inet::Coord;
+
+%activity:
+ntntest::Checker c;
+
+char line1[130] = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753";
+char line2[130] = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667";
+double start, stop, delta;
+elsetrec sat;
+SGP4Funcs::twoline2rv(line1, line2, 'c', 'd', 'a', wgs72, start, stop, delta, sat);
+double r[3], v[3];
+c.near("propagated", SGP4Funcs::sgp4(sat, 0, r, v), 1, 0);
+c.near("position at epoch (km)", Coord(r[0], r[1], r[2]), Coord(7022.46529266, -1400.08296755, 0.03995155), 1e-6);
+c.near("velocity at epoch (km/s)", Coord(v[0], v[1], v[2]), Coord(1.893841015, 6.405893759, 4.534807250), 1e-8);
+SGP4Funcs::sgp4(sat, 360, r, v);
+c.near("position after 360 min (km)", Coord(r[0], r[1], r[2]), Coord(-7154.03120202, -3783.17682504, -3536.19412294), 1e-6);
+c.near("velocity after 360 min (km/s)", Coord(v[0], v[1], v[2]), Coord(4.741887409, -4.151817765, -2.093935425), 1e-8);
+
+// 6 April 2004, 07:51:28.386009 UTC, UT1-UTC = -0.4399619 s. Velocities are in km/day.
+std::vector<double> rTeme{5094.18016210, 6127.64465950, 6380.34453270};
+std::vector<double> vTeme{-4.746131487 * 86400, 0.785818041 * 86400, 5.531931288 * 86400};
+double fraction = (7 * 3600 + 51 * 60 + 28.386009 - 0.4399619) / 86400;
+auto fixed = TEME_to_ITRF(2453101.5, rTeme, vTeme, 0, 0, fraction);
+c.near("Earth-fixed position (km)", Coord(fixed.first[0], fixed.first[1], fixed.first[2]), Coord(-1033.47503130, 7901.30558560, 6380.34453270), 1e-3);
+c.near("Earth-fixed velocity (km/s)", Coord(fixed.second[0], fixed.second[1], fixed.second[2]) / 86400, Coord(-3.225632747, -2.872442511, 5.531931288), 1e-6);
+c.summary();
+
+%contains: stdout
+checks=19 failures=0

@@ -108,6 +108,13 @@ disabled in the IDE (`Properties | OMNeT++ | Project Features`) or with the
   Veins documentation for the Veins and SUMO versions that match your INET
   version.
 
+- **Simu5G NTN** (`Simu5G_NTN`, disabled by default): non-terrestrial networks,
+  which require GeographicLib (https://geographiclib.sourceforge.io). Either
+  install it as a system library (e.g. `libgeographiclib-dev` on Ubuntu), or
+  build it in the `BUILD` subfolder of a `geographiclib` folder next to Simu5G,
+  or set `GEOGRAPHICLIB_ROOT` to a source folder built that way. Then run
+  `opp_featuretool enable Simu5G_NTN` and `make makefiles`.
+
 Running the examples
 --------------------
 
