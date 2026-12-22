@@ -67,7 +67,7 @@ auto place = [&] (const char *path, double lat, double lon, double alt) {
     check_and_cast<StubPhy *>(network->getModuleByPath(path))->coord = geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(lat), inet::deg(lon), inet::m(alt)));
 };
 
-const MacNodeId gnb1{1}, gnb2{2}, gnb3{3}, ue{2049}, gw1{16384}, gw2{16385}, sat1{17408}, sat2{17409};
+const MacNodeId gnb1{1}, gnb2{2}, gnb3{3}, ue{2049}, gw1{30720}, gw2{30721}, sat1{31744}, sat2{31745};
 binder->registerNode(gnb1, network->getSubmodule("gnb", 0), NODEB, true);
 binder->registerNode(gnb2, network->getSubmodule("gnb", 1), NODEB, true);
 binder->registerNode(gnb3, network->getSubmodule("gnb", 2), NODEB, true);
@@ -86,7 +86,7 @@ expect("satellite and gateway swapped", throws([&] { ntn->setGnbAssociation(gnb1
 expect("association of a UE", throws([&] { ntn->setGnbAssociation(ue, gw1, sat1, 10, 100e3); }));
 expect("association of a gNodeB that is not registered", throws([&] { ntn->setGnbAssociation(MacNodeId(9), gw1, sat1, 10, 100e3); }));
 ntn->registerSatellite(sat2, network->getSubmodule("satellite", 1));
-expect("registered module", ntn->getRelayNode(gw1) == gateway1 && ntn->getRelayNode(sat1) == satellite1 && ntn->getRelayNode(MacNodeId(17410)) == nullptr);
+expect("registered module", ntn->getRelayNode(gw1) == gateway1 && ntn->getRelayNode(sat1) == satellite1 && ntn->getRelayNode(MacNodeId(31746)) == nullptr);
 
 // Associations: two gNodeBs share a gateway and a satellite
 expect("no association", throws([&] { ntn->getSatelliteOfGateway(gw1); }) && ntn->getGnbAssociation(gnb1) == nullptr);

@@ -339,12 +339,12 @@ RanNodeType getNodeTypeById(MacNodeId id)
 {
     if (num(id) >= ENB_MIN_ID && num(id) <= ENB_MAX_ID)
         return NODEB;
+    if (num(id) >= UE_MIN_ID && num(id) <= UE_MAX_ID)
+        return UE;
     if (num(id) >= NTN_GW_MIN_ID && num(id) <= NTN_GW_MAX_ID)
         return NTN_GATEWAY_NODE;
     if (num(id) >= SAT_MIN_ID && num(id) <= SAT_MAX_ID)
         return SATELLITE_NODE;
-    if (num(id) >= UE_MIN_ID && num(id) <= UE_MAX_ID)
-        return UE;
     return UNKNOWN_NODE_TYPE;
 }
 

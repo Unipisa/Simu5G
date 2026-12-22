@@ -1,13 +1,12 @@
 %description:
 
-The ranges of node ids. Those of NTN gateways (16384..17407) and satellites
-(17408..18431) lie within the range of UEs, so that they are no UE's: the type
+The ranges of node ids. Those of NTN gateways (30720..31743) and satellites
+(31744..32767) follow the range of UEs and precede the multicast ids: the type
 of an id is checked on both sides of each boundary, and that an NTN node is no
 NR UE.
 
-Background UEs take consecutive ids from 4097 up, in blocks, one per traffic
-manager. A block that would run into the NTN ranges must start past them; a
-block that ends right before them is not moved. The Binder must not register a
+Background UEs take consecutive ids from 4097 up to the last UE id: a block
+that would run into the NTN ranges is refused. The Binder must not register a
 node of the core with an NTN id.
 
 %includes:
@@ -43,34 +42,32 @@ Checker c;
 
 struct { unsigned short id; RanNodeType type; } cases[] = {
     {0, UNKNOWN_NODE_TYPE}, {1, NODEB}, {1023, NODEB}, {1024, UNKNOWN_NODE_TYPE}, {1025, UE}, {2049, UE}, {4097, UE},
-    {16383, UE}, {16384, NTN_GATEWAY_NODE}, {17407, NTN_GATEWAY_NODE}, {17408, SATELLITE_NODE}, {18431, SATELLITE_NODE},
-    {18432, UE}, {32767, UE}, {32768, UNKNOWN_NODE_TYPE},
+    {30719, UE}, {30720, NTN_GATEWAY_NODE}, {31743, NTN_GATEWAY_NODE}, {31744, SATELLITE_NODE}, {32767, SATELLITE_NODE},
+    {32768, UNKNOWN_NODE_TYPE},
 };
 for (auto& [id, type] : cases)
     c.expectValue("type of id " + std::to_string(id), getNodeTypeById(MacNodeId(id)), type);
-c.check("NTN nodes are no NR UEs", !isNrUe(MacNodeId(16384)) && !isNrUe(MacNodeId(18431)) && isNrUe(MacNodeId(18432)));
+c.check("NTN nodes are no NR UEs", !isNrUe(MacNodeId(30720)) && !isNrUe(MacNodeId(32767)) && isNrUe(MacNodeId(30719)));
 c.check("names of the NTN node types", aToNodeType("SATELLITE") == SATELLITE_NODE && aToNodeType("NTNGATEWAY") == NTN_GATEWAY_NODE
         && aToNodeType(nodeTypeToA(SATELLITE_NODE)) == SATELLITE_NODE && aToNodeType(nodeTypeToA(NTN_GATEWAY_NODE)) == NTN_GATEWAY_NODE);
 
 auto binder = [&] (int i) { return check_and_cast<Binder *>(getSimulation()->getSystemModule()->getSubmodule("binder", i)); };
 auto throws = [] (auto f) { try { f(); } catch (cRuntimeError& e) { return true; } return false; };
 
-// 12287 ids lie between 4097 and the NTN ranges
-c.expectValue("first block", num(binder(0)->allocateBackgroundUeIds(12280)), 4097);
-c.expectValue("block that ends right before the NTN ranges", num(binder(0)->allocateBackgroundUeIds(7)), 16377);
-c.expectValue("block after it", num(binder(0)->allocateBackgroundUeIds(1)), 18432);
-c.expectValue("first block of another network", num(binder(1)->allocateBackgroundUeIds(12280)), 4097);
-c.expectValue("block that does not fit before the NTN ranges", num(binder(1)->allocateBackgroundUeIds(8)), 18432);
-c.expectValue("block up to the last id", num(binder(1)->allocateBackgroundUeIds(32767 - 18440 + 1)), 18440);
-c.check("no ids are left", throws([&] { binder(1)->allocateBackgroundUeIds(1); }));
+// 26623 ids lie between 4097 and the NTN ranges
+c.expectValue("first block", num(binder(0)->allocateBackgroundUeIds(26620)), 4097);
+c.check("block that would run into the NTN ranges", throws([&] { binder(0)->allocateBackgroundUeIds(4); }));
+c.expectValue("block up to the last UE id", num(binder(0)->allocateBackgroundUeIds(3)), 30717);
+c.check("no ids are left", throws([&] { binder(0)->allocateBackgroundUeIds(1); }));
+c.expectValue("first block of another network", num(binder(1)->allocateBackgroundUeIds(1)), 4097);
 
-c.check("no UE registers with an NTN id", throws([&] { binder(0)->registerNode(MacNodeId(16384), this, UE, true); }));
-c.check("no base station registers with an NTN id", throws([&] { binder(0)->registerNode(MacNodeId(17408), this, NODEB, true); }));
+c.check("no UE registers with an NTN id", throws([&] { binder(0)->registerNode(MacNodeId(30720), this, UE, true); }));
+c.check("no base station registers with an NTN id", throws([&] { binder(0)->registerNode(MacNodeId(31744), this, NODEB, true); }));
 
 c.summary();
 
 %contains: stdout
-modelchecks=26 modelfailures=0
+modelchecks=22 modelfailures=0
 
 %not-contains: stdout
 FAILED
