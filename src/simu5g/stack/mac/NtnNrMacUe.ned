@@ -14,7 +14,12 @@ package simu5g.stack.mac;
 //
 // NR MAC for a User Equipment served through a transparent NTN path. It is
 // ~NrMacUe with the random-access and buffer-status-report counters
-// re-dimensioned for satellite round-trip delay; no behaviour is changed.
+// re-dimensioned for satellite round-trip delay. It also sends no preamble while
+// it is not needed: during an ongoing random access, i.e. until contention is
+// resolved (TS 38.321 clauses 5.1.4 and 5.1.5), and while a grant is held that is
+// not yet valid (clause 5.4.5, NOTE 2). Terrestrially both last a few slots; here
+// they last a round trip, and the inherited MAC sent a new preamble in the
+// meantime.
 //
 // The inherited defaults are all far shorter than one round trip -- a 20-slot
 // RA response window and a 320-slot BSR retransmission timer against 541ms for
@@ -155,6 +160,10 @@ module NtnNrMacUe extends NrMacUe
 
         double ntnRacBackoffMin @unit(s) = default(0s);
 
+        // TS 38.331 ra-ContentionResolutionTimer (sf8..sf64). It starts one round trip after
+        // Msg3 (TS 38.321 clause 5.1.5), so it covers scheduling delay at the gNodeB only.
+        double ntnRaContentionResolutionTimer @unit(s) = default(64ms);
+
         // Distinguishes a HARQ stall from a RAC storm or RLC timeout, which otherwise
         // look identical from delivery counters alone. ntnHarqTxOccupancy is the level
         // (scales with the round trip while a process awaits feedback; the gNodeB's
@@ -165,6 +174,9 @@ module NtnNrMacUe extends NrMacUe
         @statistic[ntnHarqTxOccupancy](title="Occupied transmit HARQ processes at the UE"; unit=""; source="ntnHarqTxOccupancy"; record=mean,max);
         @signal[ntnHarqTxStall];
         @statistic[ntnHarqTxStall](title="Granted slots lost to a full transmit HARQ pool"; unit=""; source="ntnHarqTxStall"; record=mean,sum);
+
+        @signal[ntnRacPreambles];
+        @statistic[ntnRacPreambles](title="Random-access preambles sent"; unit=""; source="ntnRacPreambles"; record=count);
 
         // promoteDueGrants() (.cc) aborts if more than one held grant comes due per tick
         // (a missed tick, not something to arbitrate between) or if more accumulate than

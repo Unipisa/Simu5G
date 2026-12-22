@@ -19,6 +19,7 @@
 #include "simu5g/common/binder/Binder.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqBufferTx.h"
 #include "simu5g/stack/mac/buffer/harq/LteHarqProcessTx.h"
+#include "simu5g/stack/mac/packet/LteRac_m.h"
 
 namespace simu5g {
 
@@ -30,6 +31,7 @@ simsignal_t NtnNrMacUe::ntnHarqTxOccupancySignal_ = registerSignal("ntnHarqTxOcc
 simsignal_t NtnNrMacUe::ntnHarqTxStallSignal_ = registerSignal("ntnHarqTxStall");
 simsignal_t NtnNrMacUe::ntnGrantHoldTimeSignal_ = registerSignal("ntnGrantHoldTime");
 simsignal_t NtnNrMacUe::ntnPendingGrantsSignal_ = registerSignal("ntnPendingGrants");
+simsignal_t NtnNrMacUe::ntnRacPreamblesSignal_ = registerSignal("ntnRacPreambles");
 
 void NtnNrMacUe::handleSelfMessage()
 {
@@ -57,7 +59,47 @@ void NtnNrMacUe::macHandleRac(cPacket *pkt)
     // minRacBackoff_/maxRacBackoff_ here, on receipt of the response.
     refreshNtnCounters();
 
+    // Read before the parent deletes the packet.
+    bool success = check_and_cast<inet::Packet *>(pkt)->peekAtFront<LteRac>()->getSuccess();
+
     NrMacUe::macHandleRac(pkt);
+
+    if (success) {
+        // The Msg3 grant travels with the response, so it is due now; the deadline only
+        // matters if it never comes, and is replaced once it does.
+        msg3Time_ = SIMTIME_ZERO;
+        contentionResolutionDeadline_ = NOW + contentionResolutionWait_;
+    }
+}
+
+void NtnNrMacUe::checkRAC()
+{
+    // While any inherited timer runs, the parent only decrements it and sends nothing.
+    if (racBackoffTimer_ > 0 || raRespTimer_ > 0 || bsrRtxTimer_ > 0) {
+        NrMacUe::checkRAC();
+        return;
+    }
+
+    // TS 38.321 clause 5.4.5, NOTE 2: UL-SCH resources are available as soon as the MAC entity
+    // has received a grant, even if it cannot be used yet, so nothing is requested. Grants for
+    // retransmissions cannot be told apart here and count as well.
+    if (heldGrants_ > 0)
+        return;
+
+    if (contentionResolutionDeadline_ > SIMTIME_ZERO) {
+        if (NOW < contentionResolutionDeadline_)
+            return;
+
+        // ra-ContentionResolutionTimer expired: a new preamble may be sent (clause 5.1.5). No
+        // backoff applies, since a successful response carries no backoff indicator.
+        EV_INFO << "NtnNrMacUe::checkRAC - UE " << nodeId_ << " contention resolution timed out" << endl;
+        contentionResolutionDeadline_ = SIMTIME_ZERO;
+    }
+
+    NrMacUe::checkRAC();
+
+    if (raRespTimer_ > 0)
+        emit(ntnRacPreamblesSignal_, 1); // the response window opens only when a preamble is sent
 }
 
 void NtnNrMacUe::refreshNtnCounters()
@@ -69,6 +111,16 @@ void NtnNrMacUe::refreshNtnCounters()
         throw cRuntimeError("NtnNrMacUe::refreshNtnCounters - UE %hu is served by cell %hu, which has no NTN "
                 "association. Either this UE is not on a satellite path -- in which case it should not use "
                 "this MAC type -- or the association was never registered.", num(nodeId_), num(cellId_));
+
+    // Everything below depends on the round-trip delay and on constants only, and the delay
+    // almost never changes, so the every-slot call normally ends here.
+    if (roundTripDelay == derivedRoundTripDelay_)
+        return;
+
+    derivedRoundTripDelay_ = roundTripDelay;
+
+    // TS 38.321 clause 5.1.5: the timer starts at the end of Msg3 plus the UE-gNB round trip.
+    contentionResolutionWait_ = roundTripDelay + par("ntnRaContentionResolutionTimer").doubleValue();
 
     // 3GPP splits the wait into an offset that delays the start of the RAR window and the window
     // itself (TR 38.821 clause 7.2.1.1.1.2). Simu5G has a single counter, so they are summed
@@ -85,21 +137,10 @@ void NtnNrMacUe::refreshNtnCounters()
     if (racBackoffMax < SIMTIME_ZERO)
         racBackoffMax = ntn38331Floor(roundTripDelay * 2, Ntn38331Timer::BackoffIndicator);
 
-    unsigned int raRespWinStart = ntnDurationToSlots(responseWindowOffset.dbl() + par("ntnRaResponseWindow").doubleValue(), ttiPeriod_);
-    unsigned int bsrRtxTimerStart = ntnDurationToSlots(retxBsrTimer.dbl(), ttiPeriod_);
-    unsigned int minRacBackoff = ntnDurationToSlots(par("ntnRacBackoffMin").doubleValue(), ttiPeriod_);
-    unsigned int maxRacBackoff = ntnDurationToSlots(racBackoffMax.dbl(), ttiPeriod_);
-
-    bool changed = raRespWinStart != raRespWinStart_ || bsrRtxTimerStart != bsrRtxTimerStart_
-        || minRacBackoff != minRacBackoff_ || maxRacBackoff != maxRacBackoff_;
-
-    raRespWinStart_ = raRespWinStart;
-    bsrRtxTimerStart_ = bsrRtxTimerStart;
-    minRacBackoff_ = minRacBackoff;
-    maxRacBackoff_ = maxRacBackoff;
-
-    if (!changed)
-        return;
+    raRespWinStart_ = ntnDurationToSlots(responseWindowOffset.dbl() + par("ntnRaResponseWindow").doubleValue(), ttiPeriod_);
+    bsrRtxTimerStart_ = ntnDurationToSlots(retxBsrTimer.dbl(), ttiPeriod_);
+    minRacBackoff_ = ntnDurationToSlots(par("ntnRacBackoffMin").doubleValue(), ttiPeriod_);
+    maxRacBackoff_ = ntnDurationToSlots(racBackoffMax.dbl(), ttiPeriod_);
 
     // Reported on change, at INFO because a counter silently left at its terrestrial value is
     // indistinguishable from a working one, and the resulting preamble storm looks like a channel
@@ -122,6 +163,19 @@ void NtnNrMacUe::macHandleGrant(cPacket *pktAux)
     simtime_t activationTime = userInfo->getGrantActivationTime();
 
     NrMacUe::macHandleGrant(pktAux);
+
+    if (contentionResolutionDeadline_ > SIMTIME_ZERO) {
+        if (msg3Time_ == SIMTIME_ZERO) {
+            // First grant after the response: this is the one for Msg3.
+            msg3Time_ = std::max(activationTime, NOW);
+            contentionResolutionDeadline_ = msg3Time_ + contentionResolutionWait_;
+        }
+        else if (NOW > msg3Time_) {
+            // Clause 5.1.5: Msg3 carried the C-RNTI, so a grant addressed to it afterwards
+            // resolves contention and completes the random access.
+            contentionResolutionDeadline_ = SIMTIME_ZERO;
+        }
+    }
 
     // Zero = valid on receipt, the terrestrial default. Nothing to hold.
     if (activationTime == SIMTIME_ZERO)
@@ -150,6 +204,8 @@ void NtnNrMacUe::macHandleGrant(cPacket *pktAux)
         throw cRuntimeError("NtnNrMacUe::macHandleGrant - UE %hu already holds a grant activating at "
                 "t=%gs. Two grants cannot be valid in the same slot on one carrier: the gNodeB booked "
                 "one reception slot twice.", num(nodeId_), activationTime.dbl());
+
+    ++heldGrants_;
 
     it->second = nullptr; // parked here; flushHarqBuffers() only clears the active slot
 
@@ -205,6 +261,8 @@ void NtnNrMacUe::promoteDueGrants()
 
         outstanding += pending.size();
     }
+
+    heldGrants_ = outstanding;
 
     emit(ntnPendingGrantsSignal_, outstanding);
 }
