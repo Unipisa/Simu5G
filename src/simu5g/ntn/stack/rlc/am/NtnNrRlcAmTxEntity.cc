@@ -39,7 +39,11 @@ void NtnNrRlcAmTxEntity::initialize(int stage)
 simtime_t NtnNrRlcAmTxEntity::computePollRetransmitTimer(simtime_t roundTripDelay) const
 {
     simtime_t configured = par("ntnPollRetransmitTimer");
-    return configured >= SIMTIME_ZERO ? configured : roundUpToAllowedValue(NtnTimer::POLL_RETRANSMIT, roundTripDelay);
+    if (configured >= SIMTIME_ZERO)
+        return configured;
+
+    // besides the round trip, the peer needs time to get a grant for its answer, as in a terrestrial cell
+    return roundUpToAllowedValue(NtnTimer::POLL_RETRANSMIT, roundTripDelay + par("t_PollRetransmit"));
 }
 
 } // namespace simu5g

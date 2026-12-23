@@ -34,6 +34,8 @@ class NtnPhyBase : public PhyBase, public INtnRadioEndpoint
     inet::ModuleRefByPar<NtnBinder> ntnBinder_;
     inet::ModuleRefByPar<IAntennaModel> antennaModel_;
     opp_component_ptr<NtnRadioMedium> ntnRadioMedium_;
+
+    static simsignal_t ntnFrameOutOfCoverageSignal_;
     NtnPropagationDelay propagationDelay_;
 
   protected:

@@ -27,8 +27,9 @@ module NtnGNodeB extends gNodeB
         int satelliteId;     // macNodeId of the cell's satellite
 
         // The lowest elevation at which the cell uses its satellite. It sets the longest links of
-        // the cell, and with them its longest round-trip delay. The default is that of
-        // TR 38.821, 6.1.1.
+        // the cell, and with them its longest round-trip delay. A frame is lost if its link is
+        // longer: there is no service while the satellite is lower than this. The default is that
+        // of TR 38.821, 6.1.1.
         double ntnMinElevation @unit(deg) = default(10deg);
 
         // A satellite lower than this is an error: it is misplaced, or it has no position yet

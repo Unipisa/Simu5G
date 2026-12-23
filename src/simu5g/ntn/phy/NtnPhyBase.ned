@@ -54,4 +54,6 @@ simple NtnPhyBase extends PhyBase
         @statistic[ntnHopPropagationDelay](title="Propagation delay of the hops this radio transmits on"; unit="s"; source="ntnHopPropagationDelay"; record=mean,min,max,vector);
         @signal[ntnHopSlantRange];
         @statistic[ntnHopSlantRange](title="Slant range of the hops this radio transmits on"; unit="m"; source="ntnHopSlantRange"; record=mean,min,max,vector);
+        @signal[ntnFrameOutOfCoverage](type=unsigned long);
+        @statistic[ntnFrameOutOfCoverage](title="Frames not sent, as the satellite was below the lowest elevation of the cell"; source="ntnFrameOutOfCoverage"; record=count);
 }

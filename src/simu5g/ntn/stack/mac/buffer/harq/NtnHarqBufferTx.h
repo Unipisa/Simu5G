@@ -67,6 +67,12 @@ class NtnHarqBufferTx : public LteHarqBufferTx
     UnitList firstAvailable() override;
 
     void insertPdu(unsigned char acid, Codeword cw, inet::Packet *pkt) override;
+
+    /**
+     * Takes a NACK for the PDUs whose feedback should have arrived by now. The PDU or its feedback was
+     * sent with the satellite too low: the process would wait for ever. The delay is that of the path.
+     */
+    virtual void nackMissingFeedback(simtime_t roundTripDelay);
 };
 
 /**
@@ -75,6 +81,9 @@ class NtnHarqBufferTx : public LteHarqBufferTx
  * for the second PDU than for the first.
  */
 int getHarqDecodingSlots(LteMacBase *receiver);
+
+/** Calls nackMissingFeedback() for all the buffers of a MAC. */
+void nackMissingHarqFeedback(std::map<GHz, HarqTxBuffers>& buffers, simtime_t roundTripDelay);
 
 } // namespace simu5g
 

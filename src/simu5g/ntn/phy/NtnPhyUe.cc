@@ -28,6 +28,8 @@ using namespace omnetpp;
 
 Define_Module(NtnPhyUe);
 
+simsignal_t NtnPhyUe::ntnFrameOutOfCoverageSignal_ = registerSignal("ntnFrameOutOfCoverage");
+
 void NtnPhyUe::initialize(int stage)
 {
     PhyUe::initialize(stage);
@@ -60,16 +62,23 @@ void NtnPhyUe::sendUnicast(AirFrame *frame, simtime_t duration)
         return;
     }
 
+    IRadioEndpoint *satellite = ntnRadioMedium_->findRadioOnLink(association->satelliteId, false);
+    simtime_t propagationDelay = propagationDelay_.computeHopDelay(getCoord(), satellite->getCoord(), nodeId_, association->satelliteId);
+    if (!ntnBinder_->isHopInCoverage(cellId, propagationDelay)) {
+        EV << "NtnPhyUe::sendUnicast - satellite " << association->satelliteId << " is too low: " << frame->getName() << " lost" << endl;
+        emit(ntnFrameOutOfCoverageSignal_, 1UL);
+        delete frame;
+        return;
+    }
+
     NtnAirFrame *ntnFrame = NtnAirFrame::convert(frame, duration);
     ntnFrame->setRadioTransmitterId(nodeId_);
-
-    IRadioEndpoint *satellite = ntnRadioMedium_->findRadioOnLink(association->satelliteId, false);
     auto *request = new RadioTransmissionRequest();
     request->sender = this;
     request->cellId = cellId;
     request->targets.push_back(ntnBinder_->getRelayNode(association->satelliteId)->gate("serviceLinkRadioIn"));
     request->duration = duration;
-    request->propagationDelay = propagationDelay_.computeHopDelay(getCoord(), satellite->getCoord(), nodeId_, association->satelliteId);
+    request->propagationDelay = propagationDelay;
     ntnFrame->setControlInfo(request);
     send(ntnFrame, radioOutGate_);
 }

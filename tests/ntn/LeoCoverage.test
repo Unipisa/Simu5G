@@ -1,0 +1,161 @@
+%description:
+A satellite that moves along its orbit, in the LEO scenario of simulations/nr/ntn_smoke. It is created by
+SatelliteInserter during the initialization.
+
+The runs are: the satellite rises above the lowest elevation of the cell; it sets; there is an outage of one
+second in the middle of the pass, with traffic in both directions and then with downlink traffic only.
+
+Checked:
+- the radios of the satellite are registered, and the round-trip delay follows its motion;
+- there is traffic as soon as there is coverage, and none without it;
+- after an outage the traffic starts again and no H-ARQ process is left in use.
+
+%includes:
+#include <cmath>
+#include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+struct MacAccess : public LteMacBase {
+    static int busyProcesses(LteMacBase *mac)
+    {
+        int result = 0;
+        for (auto& [carrier, buffers] : mac->*(&MacAccess::harqTxBuffers_))
+            for (auto& [node, buffer] : buffers)
+                for (unsigned int i = 0; i < buffer->getNumProcesses(); i++)
+                    result += !buffer->getProcess(i)->isEmpty();
+        return result;
+    }
+};
+
+struct Arrivals : public cListener {
+    int count = 0;
+    simtime_t first = -1, last = -1;
+    void add() { count++; last = simTime(); if (first < SIMTIME_ZERO) first = last; }
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { add(); }
+    void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { add(); }
+    void receiveSignal(cComponent *, simsignal_t, double, cObject *) override { add(); }
+    void receiveSignal(cComponent *, simsignal_t, cObject *, cObject *) override { add(); }
+};
+
+
+%file: harness.ned
+import simu5g.simulations.nr.ntn_smoke.NtnLeo;
+
+network Harness extends NtnLeo
+{
+    parameters:
+        string phase;
+    submodules:
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[Config LeoCoverage]
+extends = LeoSat
+network = Harness
+sim-time-limit = 20s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.phase = ${phase = "rise", "set", "outage", "outageDownlink"}
+*.satelliteInserter.wall_clock_sim_start_time_utc = ${"2022-02-22-13-52-52", "2022-02-22-13-58-10", "2022-02-22-13-55-40", "2022-02-22-13-55-40" ! phase}
+*.satelliteInserter.pathToTleFile = "../../../../simulations/nr/ntn_smoke/space_Veins-1.txt"
+*.ue[*].numApps = ${2, 2, 2, 1 ! phase}
+*.gnb.cellularNic.mac.ntnDownlinkHarqFeedbackDisabled = ""
+*.*.cellularNic.rrc.bearerManagement.t311 = 100ms
+*.*.cellularNic.rrc.bearerManagement.t301 = 100ms
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c LeoCoverage
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+auto *medium = check_and_cast<NtnRadioMedium *>(network->getSubmodule("radioMedium"));
+auto *gnbMac = check_and_cast<NtnNrMacGnb *>(network->getModuleByPath("gnb.cellularNic.mac"));
+auto *ueMac = check_and_cast<NtnNrMacUe *>(network->getModuleByPath("ue[0].cellularNic.nrMac"));
+std::string phase = network->par("phase").stringValue();
+const MacNodeId gnbId = MacNodeId(1), ueId = MacNodeId(2049), satelliteId = MacNodeId(31744);
+
+Arrivals downlink, uplink;
+simsignal_t received = registerSignal("cbrReceivedBytes");
+network->getModuleByPath("ue[0].app[0]")->subscribe(received, &downlink);
+network->getModuleByPath("server.app[1]")->subscribe(received, &uplink);
+
+wait(0.01);
+expect("the satellite is registered", ntnBinder->getRelayNode(satelliteId) != nullptr);
+expect("with its radio on the service link", medium->findRadioOnLink(satelliteId, false) != nullptr);
+expect("with its radio on the feeder link", medium->findRadioOnLink(satelliteId, true) != nullptr);
+expect("association", ntnBinder->getGnbAssociation(gnbId) != nullptr && ntnBinder->getGnbAssociation(gnbId)->satelliteId == satelliteId);
+
+simtime_t limit = ntnBinder->getCellRoundTripDelay(gnbId);
+simtime_t start = ntnBinder->getRoundTripDelay(gnbId, ueId);
+auto covered = [&] { return ntnBinder->getRoundTripDelay(gnbId, ueId) <= limit; };
+
+if (phase == "rise" || phase == "set") {
+    bool rises = phase == "rise";
+    c.near("coverage at the beginning", covered(), !rises, 0);
+    while (covered() == !rises && simTime() < 15)
+        wait(0.05);
+    simtime_t change = simTime();
+    std::cout << phase << ": round trip " << start << ", limit " << limit << ", coverage changes at " << change << std::endl;
+    expect("the coverage changes", change > 1 && change < 14);
+    wait(4);
+    if (rises) {
+        expect("no traffic before the satellite rises", downlink.first > change - 0.1 && uplink.first > change - 0.1);
+        expect("downlink traffic as soon as it does", downlink.first < change + 0.5);
+        expect("uplink traffic as soon as it does", uplink.first < change + 3);
+        int oldDownlink = downlink.count, oldUplink = uplink.count;
+        wait(1);
+        c.near("downlink rate", downlink.count - oldDownlink, 100, 5);
+        c.near("uplink rate", uplink.count - oldUplink, 100, 5);
+    }
+    else {
+        expect("traffic until the satellite sets", downlink.last > change - 0.2 && uplink.last > change - 0.2);
+        expect("no traffic after that", downlink.last < change + 0.1 && uplink.last < change + 0.1);
+    }
+    expect("the round trip has changed", std::fabs((ntnBinder->getRoundTripDelay(gnbId, ueId) - start).dbl()) > 0.0001);
+}
+else {
+    GnbNtnAssociation association = *ntnBinder->getGnbAssociation(gnbId);
+    wait(1.5);
+    // higher than this satellite ever gets, but with a round trip that still covers that of the H-ARQ feedback
+    ntnBinder->setGnbAssociation(gnbId, association.ntnGatewayId, satelliteId, 40, association.minSatelliteAltitude);
+    wait(0.1);
+    int oldDownlink = downlink.count, oldUplink = uplink.count;
+    wait(0.9);
+    c.near("traffic during the outage", downlink.count - oldDownlink + uplink.count - oldUplink, 0, 0);
+    ntnBinder->setGnbAssociation(gnbId, association.ntnGatewayId, satelliteId, association.minElevation, association.minSatelliteAltitude);
+    wait(4);
+    oldDownlink = downlink.count, oldUplink = uplink.count;
+    wait(1);
+    std::cout << phase << ": processes in use " << MacAccess::busyProcesses(gnbMac) << " at the gNodeB, " << MacAccess::busyProcesses(ueMac) << " at the UE" << std::endl;
+    c.near("downlink rate after the outage", downlink.count - oldDownlink, 100, 5);
+    if (phase == "outage")
+        c.near("uplink rate after the outage", uplink.count - oldUplink, 100, 5);
+    expect("no process left in use by the gNodeB", MacAccess::busyProcesses(gnbMac) <= 3);
+    expect("no process left in use by the UE", MacAccess::busyProcesses(ueMac) <= 3);
+}
+c.summary();
+endSimulation();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

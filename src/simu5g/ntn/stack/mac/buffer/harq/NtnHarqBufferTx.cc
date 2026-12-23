@@ -85,6 +85,33 @@ void NtnHarqBufferTx::insertPdu(unsigned char acid, Codeword cw, Packet *pkt)
     LteHarqBufferTx::insertPdu(acid, cw, pkt);
 }
 
+void NtnHarqBufferTx::nackMissingFeedback(simtime_t roundTripDelay)
+{
+    // The slots are counted as the longest ones, with two more as both transmissions start with a slot
+    simtime_t longestDelay = roundTripDelay + (decodingSlots_ + 2) * TTI;
+    for (unsigned int i = 0; i < numProc_; i++) {
+        LteHarqProcessTx *process = processes_[i];
+        if (!feedbackEnabled_[i] || process->isEmpty())
+            continue;
+        for (Codeword cw = 0; cw < MAX_CODEWORDS; cw++) {
+            bool isWaiting = !process->isUnitEmpty(cw) && !process->isUnitReady(cw) && !process->isUnitMarked(cw);
+            if (!isWaiting || NOW - process->getTxTime(cw) <= longestDelay)
+                continue;
+            EV << "NtnHarqBufferTx::nackMissingFeedback - no feedback for process " << i << " codeword " << cw << " of node " << nodeId_ << endl;
+            if (process->pduFeedback(HARQNACK, cw))
+                numEmptyProc_++;
+        }
+    }
+}
+
+void nackMissingHarqFeedback(std::map<GHz, HarqTxBuffers>& buffers, simtime_t roundTripDelay)
+{
+    for (auto& [carrierFrequency, carrierBuffers] : buffers)
+        for (auto& [nodeId, buffer] : carrierBuffers)
+            if (auto *ntnBuffer = dynamic_cast<NtnHarqBufferTx *>(buffer))
+                ntnBuffer->nackMissingFeedback(roundTripDelay);
+}
+
 int getHarqDecodingSlots(LteMacBase *receiver)
 {
     return receiver->par("harqFbEvaluationTimer").intValue() + 1;

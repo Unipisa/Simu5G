@@ -130,6 +130,14 @@ class NtnBinder : public cSimpleModule, public cListener
     virtual simtime_t getCellRoundTripDelay(MacNodeId gnbId);
 
     /**
+     * Whether a hop with the given one-way delay is not longer than the longest service or feeder link
+     * of the cell, i.e. whether the satellite is above the lowest elevation that the cell accepts. The
+     * cell does not use a longer one, as its timing does not cover it. False if the cell has no
+     * NTN association.
+     */
+    virtual bool isHopInCoverage(MacNodeId gnbId, simtime_t hopDelay) { return hopDelay <= getCellRoundTripDelay(gnbId) / 4 && getGnbAssociation(gnbId) != nullptr; }
+
+    /**
      * Current round-trip delay between the given gNodeB and one of its UEs, from the positions of
      * the UE, the satellite and the gateway. Zero for a gNodeB with no NTN association. It follows
      * the satellite's motion.

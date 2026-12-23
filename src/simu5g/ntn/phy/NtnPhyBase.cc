@@ -26,6 +26,8 @@ using namespace omnetpp;
 
 Define_Module(NtnPhyBase);
 
+simsignal_t NtnPhyBase::ntnFrameOutOfCoverageSignal_ = registerSignal("ntnFrameOutOfCoverage");
+
 void NtnPhyBase::initialize(int stage)
 {
     if (stage == inet::INITSTAGE_LOCAL) {
@@ -177,12 +179,21 @@ void NtnPhyBase::sendToUe(NtnAirFrame *frame, MacNodeId ueId)
 
 void NtnPhyBase::transmitOverHop(NtnAirFrame *frame, IRadioEndpoint *receiver, cGate *receiverGate)
 {
+    simtime_t propagationDelay = propagationDelay_.computeHopDelay(getCoord(), receiver->getCoord(), nodeId_, receiver->getMacNodeId());
+    if (!ntnBinder_->isHopInCoverage(frame->getCellId(), propagationDelay)) {
+        EV << "NtnPhyBase::transmitOverHop - the satellite is too low between nodes " << nodeId_ << " and " << receiver->getMacNodeId()
+           << ": " << frame->getName() << " lost" << endl;
+        emit(ntnFrameOutOfCoverageSignal_, 1UL);
+        delete frame;
+        return;
+    }
+
     auto *request = new RadioTransmissionRequest();
     request->sender = this;
     request->cellId = frame->getCellId();
     request->targets.push_back(receiverGate);
     request->duration = frame->getTransmissionDuration();
-    request->propagationDelay = propagationDelay_.computeHopDelay(getCoord(), receiver->getCoord(), nodeId_, receiver->getMacNodeId());
+    request->propagationDelay = propagationDelay;
     EV << "NtnPhyBase::transmitOverHop - sending " << frame->getName() << " to node " << receiver->getMacNodeId()
        << " over the " << (feederLink_ ? "feeder" : "service") << " link, delay " << request->propagationDelay << endl;
     frame->setControlInfo(request);

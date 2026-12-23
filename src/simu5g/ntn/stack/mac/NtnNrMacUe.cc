@@ -57,6 +57,8 @@ void NtnNrMacUe::handleSelfMessage()
     updateTimers();
     activateGrants();
     checkBsrTimers();
+    if (NtnNrMacGnb *gnbMac = findSatelliteCellMac())
+        nackMissingHarqFeedback(harqTxBuffers_, gnbMac->getHarqRoundTripDelay());
     NrMacUe::handleSelfMessage();
     emitHarqOccupancy();
 }

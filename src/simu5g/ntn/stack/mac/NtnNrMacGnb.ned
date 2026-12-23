@@ -51,7 +51,8 @@ module NtnNrMacGnb extends NrMacGnb
         // LteSchedulerEnbUl is not valid: it is in the list as the default of ~LteMacEnb, which is checked before being replaced
         ulSchedulerType @enum(NtnSchedulerGnbUl,NrSchedulerGnbUl,LteSchedulerEnbUl,-) = default("NtnSchedulerGnbUl");
 
-        // Added to the time between a grant and its transmission. It has to cover the delay
+        // Added to the time after which a missing H-ARQ feedback is taken as a NACK, and
+        // to the time between a grant and its transmission. It has to cover the delay
         // of the wired link to the gateway, if that has any
         double ntnGrantProcessingDelay @unit(s) = default(0s);
 

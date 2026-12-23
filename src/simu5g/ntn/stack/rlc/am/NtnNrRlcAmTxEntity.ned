@@ -26,7 +26,8 @@ simple NtnNrRlcAmTxEntity extends NrRlcAmTxEntity
         string macModule;    // Set by the enclosing entity
         string ntnBinderModule = default("ntnBinder");
 
-        // If negative, the shortest allowed that covers the longest round trip of the cell: 800 ms for GEO
+        // If negative, the shortest allowed that covers the longest round trip of the cell plus
+        // t_PollRetransmit, the time that the peer has to answer: 800 ms for GEO
         double ntnPollRetransmitTimer @unit(s) = default(-1s);
 
         // With a timer shorter than the round trip no poll is answered in time, and RLC declares a

@@ -34,6 +34,8 @@ class NtnPhyUe : public PhyUe, public INtnRadioEndpoint
     inet::ModuleRefByPar<NtnBinder> ntnBinder_;
     inet::ModuleRefByPar<IAntennaModel> ntnAntennaModel_;
     opp_component_ptr<NtnRadioMedium> ntnRadioMedium_;
+
+    static simsignal_t ntnFrameOutOfCoverageSignal_;
     NtnPropagationDelay propagationDelay_;
 
     // when the frame from the satellite that is being handled left the gNodeB; -1 if none is

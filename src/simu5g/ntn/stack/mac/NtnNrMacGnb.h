@@ -45,6 +45,7 @@ class NtnNrMacGnb : public NrMacGnb
 
   protected:
     void initialize(int stage) override;
+    void handleSelfMessage() override;
     void macPduMake(MacCid cid) override;
     LteHarqBufferTx *createTxHarqBuffer(MacNodeId destId) override;
     LteHarqBufferRx *createRxHarqBuffer(MacNodeId src, const UserControlInfo *userInfo) override;
@@ -72,6 +73,9 @@ class NtnNrMacGnb : public NrMacGnb
      * satellite cell take the configuration of the processes from here.
      */
     virtual const std::vector<bool>& getHarqFeedback(Direction dir) const { return dir == UL ? ulHarqFeedback_ : dlHarqFeedback_; }
+
+    /** The longest time that a PDU and its H-ARQ feedback take to travel, without that for decoding. */
+    virtual simtime_t getHarqRoundTripDelay();
 
     /** Whether the UE will have a free uplink H-ARQ process for a grant sent now. */
     virtual bool hasFreeUlHarqProcess(MacNodeId ueId, GHz carrierFrequency) const;

@@ -84,6 +84,18 @@ LteHarqBufferRx *NtnNrMacGnb::createRxHarqBuffer(MacNodeId src, const UserContro
     return new NtnHarqBufferRx(this, binder_, src, ulHarqFeedback_);
 }
 
+simtime_t NtnNrMacGnb::getHarqRoundTripDelay()
+{
+    return ntnBinder_->getCellRoundTripDelay(nodeId_) + par("ntnGrantProcessingDelay");
+}
+
+void NtnNrMacGnb::handleSelfMessage()
+{
+    if (isSatelliteCell())
+        nackMissingHarqFeedback(harqTxBuffers_, getHarqRoundTripDelay());
+    NrMacGnb::handleSelfMessage();
+}
+
 void NtnNrMacGnb::macPduMake(MacCid cid)
 {
     if (isSatelliteCell()) {
