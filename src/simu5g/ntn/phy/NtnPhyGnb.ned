@@ -24,7 +24,12 @@ import simu5g.stack.phy.PhyEnb;
 // the SRS of the UEs. So a CQI is always at least half a round trip old when the
 // gNodeB learns it. These signals take no radio resources.
 //
-// The beacons and the CSI-RS reach the UEs attached to the cell only.
+// The CSI-RS reach the UEs attached to the cell only. The beacons reach every NR
+// UE that has an antenna for the satellite (see ~NtnPhyUe) and is in its coverage,
+// whatever its cell, so that it can hand over to this one. A real UE measures the
+// neighbour cells that the network configures, and needs the ephemeris of their
+// satellites (TS 38.300, 16.14.3.3): here every cell is known to every UE. Those
+// lost out of the coverage count in ntnFrameOutOfCoverage of the satellite.
 //
 simple NtnPhyGnb extends PhyEnb
 {

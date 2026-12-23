@@ -13,6 +13,7 @@
 #include "simu5g/ntn/phy/NtnPhyGnb.h"
 
 #include "simu5g/common/LteControlInfoTags_m.h"
+#include "simu5g/ntn/phy/INtnRadioEndpoint.h"
 #include "simu5g/ntn/phy/packet/NtnAirFrame_m.h"
 
 namespace simu5g {
@@ -48,7 +49,12 @@ void NtnPhyGnb::sendUnicast(AirFrame *frame, simtime_t duration)
 
 void NtnPhyGnb::sendBroadcast(AirFrame *frame, simtime_t duration)
 {
-    sendToAttachedUes(frame, duration);
+    // also the UEs of the other cells, which may hand over to this one. The others have no antenna for the satellite
+    std::vector<MacNodeId> ues;
+    for (const UeInfo *ue : binder_->getUeList())
+        if (isNrUe(ue->id) == isNr_ && dynamic_cast<INtnRadioEndpoint *>(binder_->getPhyByNodeId(ue->id)) != nullptr)
+            ues.push_back(ue->id);
+    sendToUes(frame, duration, ues);
 }
 
 void NtnPhyGnb::sendToAttachedUes(AirFrame *frame, simtime_t duration)
@@ -57,6 +63,11 @@ void NtnPhyGnb::sendToAttachedUes(AirFrame *frame, simtime_t duration)
     for (MacNodeId ueId : binder_->getDeployedUes(nodeId_))
         if (isNrUe(ueId) == isNr_)
             ues.push_back(ueId);
+    sendToUes(frame, duration, ues);
+}
+
+void NtnPhyGnb::sendToUes(AirFrame *frame, simtime_t duration, const std::vector<MacNodeId>& ues)
+{
     if (ues.empty()) {
         delete frame;
         return;

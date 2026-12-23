@@ -1,6 +1,7 @@
 %description:
 The GEO scenario of simulations/nr/ntn_smoke, with probes in the PHYs at the two ends of the satellite
-path. In the same network a second UE of the same type is served by a terrestrial cell on the same carrier.
+path. In the same network a terrestrial cell on the same carrier serves a second UE of the same type, and one of the
+plain type, which has no antenna for the satellite.
 
 Checked:
 - every frame, in both directions, arrives half a round trip after it was sent, plus its duration once;
@@ -9,6 +10,8 @@ Checked:
 - the UE measures on the beacons the SINR over the satellite path, the same as on the CSI-RS, and the default
   thresholds of the RRC suit it: the UE stays attached;
 - traffic flows in both cells, and the frames of the terrestrial cell take no propagation delay;
+- the UE of the terrestrial cell receives the beacons of the satellite cell and nothing else of it, and the plain UE
+  nothing at all;
 - frames that the gateway has not evaluated are an error for the gNodeB;
 - the satellite leaves the network with the frames of the cell in the air.
 
@@ -81,6 +84,21 @@ class ProbePhyUe : public NtnPhyUe
 };
 Define_Module(ProbePhyUe);
 
+class ProbePlainPhyUe : public PhyUe
+{
+  public:
+    int satelliteFrames = 0;
+    int terrestrialFrames = 0;
+
+  protected:
+    void handleAirFrame(cMessage *msg) override
+    {
+        (dynamic_cast<NtnAirFrame *>(msg) != nullptr ? satelliteFrames : terrestrialFrames)++;
+        PhyUe::handleAirFrame(msg);
+    }
+};
+Define_Module(ProbePlainPhyUe);
+
 class ProbePhyGnb : public NtnPhyGnb
 {
   public:
@@ -112,14 +130,21 @@ Define_Module(ProbePhyGnb);
 %file: harness.ned
 import inet.node.ethernet.Eth10G;
 import simu5g.nodes.gNodeB;
+import simu5g.nodes.NrUe;
 import simu5g.ntn.nodes.NtnNrUe;
 import simu5g.ntn.phy.NtnPhyGnb;
 import simu5g.ntn.phy.NtnPhyUe;
 import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+import simu5g.stack.phy.PhyUe;
 
 simple ProbePhyUe extends NtnPhyUe
 {
     @class(ProbePhyUe);
+}
+
+simple ProbePlainPhyUe extends PhyUe
+{
+    @class(ProbePlainPhyUe);
 }
 
 simple ProbePhyGnb extends NtnPhyGnb
@@ -132,6 +157,7 @@ network Harness extends NtnGeo
     submodules:
         terrestrialGnb: gNodeB;
         terrestrialUe: NtnNrUe;
+        plainUe: NrUe;
         test: Test;
     connections:
         iUpf.pppg++ <--> Eth10G <--> terrestrialGnb.ppp;
@@ -150,6 +176,7 @@ cmdenv-log-prefix = ""
 *.gnb.cellularNic.phy.typename = "ProbePhyGnb"
 # by default the UE sends no H-ARQ feedback over a satellite
 *.gnb.cellularNic.mac.ntnDownlinkHarqFeedbackDisabled = ""
+*.plainUe.cellularNic.nrPhy.typename = "ProbePlainPhyUe"
 *.*.cellularNic.nrPhy.typename = "ProbePhyUe"
 **.enableHandover = true
 
@@ -159,6 +186,10 @@ cmdenv-log-prefix = ""
 *.terrestrialUe.mobility.initialY = 700m
 *.terrestrialUe.servingNodeId = 0
 *.terrestrialUe.nrServingNodeId = 2
+*.plainUe.mobility.initialX = 650m
+*.plainUe.mobility.initialY = 650m
+*.plainUe.servingNodeId = 0
+*.plainUe.nrServingNodeId = 2
 *.terrestrialUe.numApps = 1
 *.terrestrialUe.app[0].typename = "CbrReceiver"
 *.terrestrialUe.app[0].localPort = 10000
@@ -182,6 +213,7 @@ auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); }
 cModule *network = getSimulation()->getSystemModule();
 auto *ue = check_and_cast<ProbePhyUe *>(network->getModuleByPath("ue[0].cellularNic.nrPhy"));
 auto *terrestrialUe = check_and_cast<ProbePhyUe *>(network->getModuleByPath("terrestrialUe.cellularNic.nrPhy"));
+auto *plainUe = check_and_cast<ProbePlainPhyUe *>(network->getModuleByPath("plainUe.cellularNic.nrPhy"));
 auto *gnb = check_and_cast<ProbePhyGnb *>(network->getModuleByPath("gnb.cellularNic.phy"));
 auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
 auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
@@ -235,7 +267,10 @@ c.near("serving cell after the beacons", num(binder->getServingNode(MacNodeId(20
 expect("downlink traffic", downlink.count > 0);
 expect("uplink traffic", uplink.count > 0);
 expect("terrestrial traffic", terrestrial.count > 200);
-expect("terrestrial frames", terrestrialUe->terrestrialFrames > 0 && terrestrialUe->arrivals.empty());
+expect("terrestrial frames", terrestrialUe->terrestrialFrames > 0 && plainUe->terrestrialFrames > 0);
+c.near("beacons of the satellite cell at the UE of the terrestrial one", terrestrialUe->arrivals[BEACONPKT].count, 3, 0);
+c.near("types of frame of the satellite cell at the UE of the terrestrial one", terrestrialUe->arrivals.size(), 1, 0);
+c.near("frames of the satellite cell at the plain UE", plainUe->satelliteFrames, 0, 0);
 
 bool thrown = false;
 try { cContextSwitcher context(gnb); gnb->receiveUnevaluatedFrame(MacNodeId(2049)); } catch (cRuntimeError& e) { thrown = true; std::cout << "error: " << e.what() << std::endl; }

@@ -38,6 +38,9 @@ class NtnPhyGnb : public PhyEnb
     void sendBroadcast(AirFrame *frame, simtime_t duration) override;
     virtual void sendToAttachedUes(AirFrame *frame, simtime_t duration);
 
+    /** Sends the frame to the satellite, which transmits a copy to each of the UEs. */
+    virtual void sendToUes(AirFrame *frame, simtime_t duration, const std::vector<MacNodeId>& ues);
+
     /** A frame from the radio: only the beacons of other cells can get here. */
     void handleAirFrame(cMessage *msg) override;
 
