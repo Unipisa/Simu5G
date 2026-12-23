@@ -136,6 +136,15 @@ void NtnConnectionControlUe::chooseCell()
     triggerHandover();
 }
 
+void NtnConnectionControlUe::startHandover()
+{
+    // only for this handover: the other leg's coordination uses the configured value
+    double configuredAttachmentTime = handoverAttachmentTime_;
+    handoverAttachmentTime_ += ntnBinder_->getRoundTripDelay(candidateServingNodeId_, nodeId_).dbl(); // zero if terrestrial
+    ConnectionControlUe::startHandover();
+    handoverAttachmentTime_ = configuredAttachmentTime;
+}
+
 void NtnConnectionControlUe::forceHandover()
 {
     cancelEvent(beaconCollectionTimer_);

@@ -58,6 +58,9 @@ class NtnConnectionControlUe : public ConnectionControlUe
     /** Hands over to the best of the cells collected, if it is better than the serving one. */
     virtual void chooseCell();
 
+    /** Adds the round trip of the new cell to the time that the attachment takes. */
+    void startHandover() override;
+
   public:
     ~NtnConnectionControlUe() override;
 

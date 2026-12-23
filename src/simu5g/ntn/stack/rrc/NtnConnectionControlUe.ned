@@ -16,7 +16,8 @@ import simu5g.stack.rrc.ConnectionControlUe;
 
 //
 // The ~ConnectionControlUe of a UE that can be served through a satellite. It
-// differs in how the UE chooses the cell to hand over to.
+// differs in how the UE chooses the cell to hand over to, and in how long the
+// handover takes.
 //
 // Terrestrial beacons arrive together, and ~ConnectionControlUe hands over
 // right after the first good one. Those of the satellites arrive at different
@@ -34,6 +35,14 @@ import simu5g.stack.rrc.ConnectionControlUe;
 //   second it does not check that the condition lasts;
 // - a real UE reports all the cells that meet the condition, and the gNodeB
 //   chooses. Here the UE chooses, and the gNodeB accepts the only cell reported.
+//
+// The handover is a single delay, as for terrestrial cells, with no messages on the
+// radio. To enter a satellite cell it takes one round trip of that cell more than
+// handoverLatency, for the random access. handoverLatency stands for the processing of
+// the command and the synchronization to the cell (TS 38.331, 12 and TS 38.133,
+// 6.1C). The delays of the measurement report, of the handover command and of
+// RRCReconfigurationComplete are not modeled. After the handover, the MAC
+// performs its own random access when the UE has uplink data.
 //
 simple NtnConnectionControlUe extends ConnectionControlUe
 {

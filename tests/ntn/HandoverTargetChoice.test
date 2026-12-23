@@ -6,12 +6,14 @@ Checked:
 - a UE hands over to the best cell, once, not to the first one that is good enough;
 - also if the two differ by less than the hysteresis, and from or to a terrestrial cell;
 - a UE stays in its cell if no other is better by the hysteresis, or if the only one that is has no X2 link to it;
+- a handover takes one round trip of the new cell more than the latency of a terrestrial one, which is 50 ms;
 - the traffic goes on in both directions after the handovers.
 
 %includes:
 #include <map>
 #include <vector>
 #include "simu5g/common/binder/Binder.h"
+#include "simu5g/ntn/binder/NtnBinder.h"
 #include "simu5g/ntn/phy/NtnPhyUe.h"
 #include "NtnChecker.h"
 
@@ -155,6 +157,7 @@ auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); }
 
 cModule *network = getSimulation()->getSystemModule();
 auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
 
 struct CellListener : public cListener {
     std::vector<std::pair<simtime_t, int>> changes;
@@ -190,8 +193,9 @@ for (int i = 0; i < numCases; i++) {
     c.near(what + "cell", num(binder->getServingNode(MacNodeId(2049 + i))), test.targetCell, 0);
     c.near(what + "changes of cell", cells[i].changes.size(), test.targetCell != test.servingCell, 0);
     if (!cells[i].changes.empty() && test.targetCell == 3)
-        c.near(what + "time from the first good beacon, 40 ms to collect and 50 ms to hand over",
-                (cells[i].changes[0].first - phy->firstBeacon[MacNodeId(2)]).dbl(), 0.09, 1e-6);
+        c.near(what + "time from the first good beacon, 40 ms to collect, 50 ms and a round trip to hand over",
+                (cells[i].changes[0].first - phy->firstBeacon[MacNodeId(2)]).dbl(),
+                0.09 + ntnBinder->getRoundTripDelay(MacNodeId(3), MacNodeId(2049 + i)).dbl(), 1e-6);
     std::cout << what << "packets received, downlink " << downlink[i].count - downlinkBefore[i]
               << ", uplink " << uplink[i].count - uplinkBefore[i] << " of 190" << std::endl;
     expect(what + "downlink traffic", downlink[i].count > downlinkBefore[i] + 95);
