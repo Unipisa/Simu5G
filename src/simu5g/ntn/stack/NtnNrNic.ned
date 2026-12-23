@@ -23,7 +23,13 @@ module NtnNrNic extends NrNicEnb
 {
     parameters:
         ip2nic.typename = default("NtnIp2Nic");
+        mac.typename = default("NtnNrMacGnb");
         phy.typename = default("NtnPhyGnb");
+
+        // The timers of the bearers cover the round trip of a satellite cell
+        rrc.bearerManagement.nrRlcAmEntityModuleType = default("simu5g.ntn.stack.rlc.NtnNrRlcAmEntity");
+        rrc.bearerManagement.nrRlcUmEntityModuleType = default("simu5g.ntn.stack.rlc.NtnNrRlcUmEntity");
+        rrc.bearerManagement.t301 = default(2000ms);    // The longest of TS 38.331
     gates:
         input ntnIn;     // From the NTN gateway
         output ntnOut;   // To the NTN gateway

@@ -1,0 +1,48 @@
+//
+//                  Simu5G
+//
+// Copyright (C) 2012-2021 Giovanni Nardini, Giovanni Stea, Antonio Virdis et al. (University of Pisa)
+// Copyright (C) 2022-2026 Giovanni Nardini, Giovanni Stea et al. (University of Pisa)
+//
+// This file is part of a software released under the license included in file
+// "license.pdf". Please read LICENSE and README files before using it.
+// The above files and the present reference are part of the software itself,
+// and cannot be removed from it.
+//
+
+package simu5g.ntn.stack.mac;
+
+import simu5g.stack.mac.NrMacGnb;
+
+//
+// The MAC of a gNodeB that serves its cell through a transparent satellite. It
+// is ~NrMacGnb, except for the timing of the uplink grants.
+//
+// The resource blocks of an uplink grant are those of the slot in which the
+// transmission will be received, a fixed number of slots after the one in which
+// the grant is sent. That number is the Koffset of TS 38.213, 4.2: it covers the
+// longest round trip that a UE of the cell can have, so every slot is booked
+// only once, and by the scheduling round of only one slot. The grant tells the
+// UE when to transmit: earlier than the slot of reception by the propagation
+// delay of that UE, which the UEs of a satellite cell compensate for since their
+// first preamble (TS 38.211, 4.3.1).
+//
+// The slots are those of the carrier of the grant.
+//
+// In a cell with no satellite (see ~NtnBinder) it works as ~NrMacGnb.
+//
+module NtnNrMacGnb extends NrMacGnb
+{
+    parameters:
+        @class("NtnNrMacGnb");
+        string ntnBinderModule = default("ntnBinder");
+        // LteSchedulerEnbUl is not valid: it is in the list as the default of ~LteMacEnb, which is checked before being replaced
+        ulSchedulerType @enum(NtnSchedulerGnbUl,NrSchedulerGnbUl,LteSchedulerEnbUl,-) = default("NtnSchedulerGnbUl");
+
+        // Added to the time between a grant and its transmission. It has to cover the delay
+        // of the wired link to the gateway, if that has any
+        double ntnGrantProcessingDelay @unit(s) = default(0s);
+
+        @signal[ntnGrantActivationLead](type=simtime_t);
+        @statistic[ntnGrantActivationLead](title="Time between an uplink grant and the transmission it is for"; unit="s"; source="ntnGrantActivationLead"; record=mean,min,max);
+}

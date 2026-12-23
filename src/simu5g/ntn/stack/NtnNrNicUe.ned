@@ -26,7 +26,13 @@ module NtnNrNicUe extends NrNicUe
 {
     parameters:
         string ntnAntennaModelType = default("IsotropicAntennaModel"); // Type of the antenna on the service link
+        nrMac.typename = default("NtnNrMacUe");
         nrPhy.typename = default("NtnPhyUe");
+
+        // The timers of the bearers cover the round trip of a satellite cell
+        rrc.bearerManagement.nrRlcAmEntityModuleType = default("simu5g.ntn.stack.rlc.NtnNrRlcAmEntity");
+        rrc.bearerManagement.nrRlcUmEntityModuleType = default("simu5g.ntn.stack.rlc.NtnNrRlcUmEntity");
+        rrc.bearerManagement.t301 = default(2000ms);    // The longest of TS 38.331
     submodules:
         ntnAntennaModel: <ntnAntennaModelType> like IAntennaModel {
             @display("p=690,850");

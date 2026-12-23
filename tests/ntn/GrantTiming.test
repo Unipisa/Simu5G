@@ -1,0 +1,400 @@
+%description:
+Uplink grants and timers in the GEO scenario of simulations/nr/ntn_smoke, with probes in the MACs. In the
+same network a second UE of the same type is served by a terrestrial cell.
+
+The runs are: numerology 0; numerology 2; two carriers of numerologies 1 and 0; a cell whose lowest
+elevation is that of the UE, so that nothing is left of the longest round trip.
+
+Checked:
+- the UE transmits in the slot for which the resource blocks were booked, and every slot is booked once;
+- the UE uses a grant exactly when it is valid, and gets it one slot after it was sent at the earliest;
+- a NACK of the gNodeB comes with one grant at most;
+- the grant that responds to a preamble has CQI 1 and room for a report, the others follow the channel;
+- the timers of the random access, of the BSR and of RLC, in both cells;
+- two grants for the same slot, a grant that is late, a poll timer shorter than the round trip;
+- the UE forgets the grants it holds when it leaves the cell.
+
+%includes:
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <set>
+#include "simu5g/ntn/common/NtnTimers.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
+#include "simu5g/ntn/stack/mac/scheduler/NtnSchedulerGnbUl.h"
+#include "simu5g/ntn/stack/rlc/am/NtnNrRlcAmRxEntity.h"
+#include "simu5g/ntn/stack/rlc/am/NtnNrRlcAmTxEntity.h"
+#include "simu5g/ntn/stack/rlc/um/NtnNrRlcUmRxEntity.h"
+#include "simu5g/stack/mac/packet/LteHarqFeedback_m.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+class ProbeMacGnb : public NtnNrMacGnb
+{
+  public:
+    std::map<GHz, std::map<int64_t, simtime_t>> roundOfSlot;     // when each reception slot was booked
+    std::map<GHz, std::map<int64_t, std::set<MacNodeId>>> booked;
+    std::set<MacNodeId> requests;                                // UEs with a random access response and no grant yet
+    std::map<std::pair<simtime_t, MacNodeId>, int> nacks;
+    int grants = 0, slotsBookedTwice = 0, received = 0, receivedElsewhere = 0;
+    int msg3Grants = 0, badMsg3Grants = 0, robustGrants = 0;
+
+    double slotOf(GHz carrier) { return binder_->getSlotDurationFromNumerologyIndex(binder_->getNumerologyIndexFromCarrierFreq(carrier)); }
+
+  protected:
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        auto packet = check_and_cast<inet::Packet *>(pkt);
+        auto info = packet->getTag<UserControlInfo>();
+        MacNodeId ueId = info->getDestId();
+        if (info->getFrameType() == RACPKT)
+            requests.insert(ueId);
+        if (info->getFrameType() == HARQPKT && !packet->peekAtFront<LteHarqFeedback>()->getResult())
+            nacks[{ simTime(), ueId }]++;
+        if (info->getFrameType() == GRANTPKT) {
+            GHz carrier = info->getCarrierFrequency();
+            int64_t slot = getReceptionSlot(carrier);
+            auto round = roundOfSlot[carrier].insert({ slot, simTime() });
+            if (round.first->second != simTime() || !booked[carrier][slot].insert(ueId).second)
+                slotsBookedTwice++;
+            grants++;
+
+            auto grant = packet->peekAtFront<LteSchedulingGrant>();
+            bool robust = grant->getUserTxParams()->readCqiVector().at(0) == 1;
+            if (requests.erase(ueId)) {
+                msg3Grants++;
+                if (!robust || grant->getGrantedCwBytes(0) < 56)
+                    badMsg3Grants++;
+            }
+            else if (robust)
+                robustGrants++;
+        }
+        NtnNrMacGnb::sendLowerPackets(pkt);
+    }
+
+    void handleMessage(cMessage *msg) override
+    {
+        if (msg->arrivedOn("phyIn")) {
+            auto info = check_and_cast<inet::Packet *>(msg)->getTag<UserControlInfo>();
+            if (info->getFrameType() == DATAPKT) {
+                GHz carrier = info->getCarrierFrequency();
+                // it started to arrive one slot ago
+                int64_t slot = durationToSlots(simTime() - slotOf(carrier), slotOf(carrier));
+                received++;
+                if (!booked[carrier][slot].count(info->getSourceId()))
+                    receivedElsewhere++;
+            }
+        }
+        NtnNrMacGnb::handleMessage(msg);
+    }
+};
+Define_Module(ProbeMacGnb);
+
+class ProbeSchedulerGnbUl : public NtnSchedulerGnbUl
+{
+  public:
+    std::map<std::pair<simtime_t, MacNodeId>, int> retransmissions;
+
+    unsigned int schedulePerAcidRtx(MacNodeId nodeId, GHz carrier, Codeword cw, unsigned char acid,
+            std::vector<BandLimit> *bandLim, Remote antenna, bool limitBl) override
+    {
+        unsigned int bytes = NtnSchedulerGnbUl::schedulePerAcidRtx(nodeId, carrier, cw, acid, bandLim, antenna, limitBl);
+        if (bytes > 0)
+            retransmissions[{ simTime(), nodeId }]++;
+        return bytes;
+    }
+};
+Define_Module(ProbeSchedulerGnbUl);
+
+class ProbeMacUe : public NtnNrMacUe
+{
+  public:
+    std::map<GHz, std::set<simtime_t>> activations;
+    int grants = 0, immediateGrants = 0, used = 0, usedAtAnotherTime = 0, dropped = 0;
+    simtime_t minHoldTime = SIMTIME_MAX;
+
+    simtime_t slots(unsigned int n) { return n * ttiPeriod_; }
+    simtime_t responseWindow() { return slots(raRespWinStart_); }
+    simtime_t retxBsr() { return slots(bsrRtxTimerStart_); }
+    simtime_t backoffMax() { return slots(maxRacBackoff_); }
+    double slot() { return ttiPeriod_; }
+    int held() { int n = 0; for (auto& [carrier, held] : heldGrants_) n += held.size(); return n; }
+
+    void receiveGrant(simtime_t activationTime)
+    {
+        auto pkt = new inet::Packet("grant");
+        auto grant = inet::makeShared<LteSchedulingGrant>();
+        grant->setPeriodic(false);
+        pkt->insertAtFront(grant);
+        auto info = pkt->addTag<UserControlInfo>();
+        info->setCarrierFrequency(GHz(77));
+        info->setGrantActivationTime(activationTime);
+        NtnNrMacUe::macHandleGrant(pkt);
+    }
+
+  protected:
+    void macHandleGrant(cPacket *pkt) override
+    {
+        auto info = check_and_cast<inet::Packet *>(pkt)->getTag<UserControlInfo>();
+        simtime_t activationTime = info->getGrantActivationTime();
+        grants++;
+        if (activationTime == SIMTIME_ZERO)
+            immediateGrants++;
+        else {
+            minHoldTime = std::min(minHoldTime, activationTime - simTime());
+            if (!activations[info->getCarrierFrequency()].insert(activationTime).second)
+                dropped++;
+        }
+        NtnNrMacUe::macHandleGrant(pkt);
+    }
+
+    void activateGrants() override
+    {
+        NtnNrMacUe::activateGrants();
+        for (auto& [carrier, grant] : schedulingGrant_)
+            if (grant != nullptr) {
+                used++;
+                if (activations[carrier].count(simTime()) == 0)
+                    usedAtAnotherTime++;
+            }
+    }
+};
+Define_Module(ProbeMacUe);
+
+// Access to the timers of the RLC entities
+struct AmTx : public NtnNrRlcAmTxEntity { static simtime_t poll(NtnNrRlcAmTxEntity *e) { return e->*(&AmTx::tPollRetransmit_); } };
+struct AmRx : public NtnNrRlcAmRxEntity {
+    static simtime_t reassembly(NtnNrRlcAmRxEntity *e) { return e->*(&AmRx::tReassembly_); }
+    static simtime_t prohibit(NtnNrRlcAmRxEntity *e) { return e->*(&AmRx::tStatusProhibit_); }
+};
+struct UmRx : public NtnNrRlcUmRxEntity { static simtime_t reassembly(NtnNrRlcUmRxEntity *e) { return e->*(&UmRx::t_Reassembly); } };
+
+template<typename T>
+static std::vector<T *> findModules(cModule *parent)
+{
+    std::vector<T *> found;
+    for (cModule::SubmoduleIterator it(parent); !it.end(); ++it) {
+        if (auto module = dynamic_cast<T *>(*it))
+            found.push_back(module);
+        for (auto module : findModules<T>(*it))
+            found.push_back(module);
+    }
+    return found;
+}
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.nodes.gNodeB;
+import simu5g.ntn.nodes.NtnNrUe;
+import simu5g.ntn.stack.mac.NtnNrMacGnb;
+import simu5g.ntn.stack.mac.NtnNrMacUe;
+import simu5g.ntn.stack.mac.scheduler.NtnSchedulerGnbUl;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+simple ProbeSchedulerGnbUl extends NtnSchedulerGnbUl
+{
+    @class(ProbeSchedulerGnbUl);
+}
+
+module ProbeMacGnb extends NtnNrMacGnb
+{
+    @class(ProbeMacGnb);
+    ulSchedulerType @enum(ProbeSchedulerGnbUl,NtnSchedulerGnbUl,LteSchedulerEnbUl,NrSchedulerGnbUl) = default("ProbeSchedulerGnbUl");
+}
+
+module ProbeMacUe extends NtnNrMacUe
+{
+    @class(ProbeMacUe);
+}
+
+network Harness extends NtnGeo
+{
+    parameters:
+        bool strictElevation = default(false);
+    submodules:
+        terrestrialGnb: gNodeB;
+        terrestrialUe: NtnNrUe;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> terrestrialGnb.ppp;
+}
+
+%inifile: omnetpp.ini
+[Config GrantTiming]
+extends = GeoSat
+network = Harness
+sim-time-limit = 8s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.gnb.cellularNic.mac.typename = "ProbeMacGnb"
+*.*.cellularNic.nrMac.typename = "ProbeMacUe"
+
+*.carrierAggregation.numComponentCarriers = ${carriers = 1, 1, 2, 1}
+*.carrierAggregation.componentCarrier[0].numerologyIndex = ${0, 2, 1, 0 ! carriers}
+*.carrierAggregation.componentCarrier[1].numerologyIndex = 0
+*.carrierAggregation.componentCarrier[1].carrierFrequency = 6GHz
+*.gnb.cellularNic.phy.componentCarrierModules = ${"carrierAggregation.componentCarrier[0]", "carrierAggregation.componentCarrier[0]", "carrierAggregation.componentCarrier[0] carrierAggregation.componentCarrier[1]", "carrierAggregation.componentCarrier[0]" ! carriers}
+*.gnb.cellularNic.numCarriers = ${carriers}
+*.ue[0].cellularNic.nrPhy.componentCarrierModules = ${"carrierAggregation.componentCarrier[0]", "carrierAggregation.componentCarrier[0]", "carrierAggregation.componentCarrier[0] carrierAggregation.componentCarrier[1]", "carrierAggregation.componentCarrier[0]" ! carriers}
+*.gnb.ntnMinElevation = ${10deg, 10deg, 10deg, 37.4deg ! carriers}
+*.strictElevation = ${false, false, false, true ! carriers}
+
+**.shortPoll.tx.ntnPollRetransmitTimer = 500ms
+
+*.terrestrialGnb.mobility.initialX = 600m
+*.terrestrialGnb.mobility.initialY = 700m
+*.terrestrialUe.mobility.initialX = 650m
+*.terrestrialUe.mobility.initialY = 700m
+*.terrestrialUe.servingNodeId = 0
+*.terrestrialUe.nrServingNodeId = 2
+*.terrestrialUe.numApps = 1
+*.terrestrialUe.app[0].typename = "CbrSender"
+*.terrestrialUe.app[0].localPort = 3090
+*.terrestrialUe.app[0].destAddress = "server"
+*.terrestrialUe.app[0].destPort = 10002
+*.terrestrialUe.app[0].startTime = 0.05s
+*.server.numApps = 3
+*.server.app[2].typename = "CbrReceiver"
+*.server.app[2].localPort = 10002
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c GrantTiming
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+auto ms = [] (simtime_t t) { return t.dbl() * 1000; };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *gnb = check_and_cast<ProbeMacGnb *>(network->getModuleByPath("gnb.cellularNic.mac"));
+auto *scheduler = check_and_cast<ProbeSchedulerGnbUl *>(gnb->getSubmodule("schedulerUl"));
+auto *ue = check_and_cast<ProbeMacUe *>(network->getModuleByPath("ue[0].cellularNic.nrMac"));
+auto *terrestrialUe = check_and_cast<ProbeMacUe *>(network->getModuleByPath("terrestrialUe.cellularNic.nrMac"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+
+double cell = ms(ntnBinder->getCellRoundTripDelay(MacNodeId(1)));
+double own = ms(ntnBinder->getRoundTripDelay(MacNodeId(1), MacNodeId(2049)));
+bool strict = network->par("strictElevation");
+std::cout << "round trip: cell " << cell << " ms, UE " << own << " ms" << std::endl;
+if (strict)
+    c.near("the UE is at the edge of the cell", cell - own, 0.25, 0.25);
+else
+    c.near("longest round trip", cell, 541.5, 0.1);
+
+// The allowed values of the timers
+c.near("poll", ms(roundUpToAllowedValue(NtnTimer::POLL_RETRANSMIT, 0.02577)), 30, 1e-9);
+c.near("poll, an allowed value", ms(roundUpToAllowedValue(NtnTimer::POLL_RETRANSMIT, 0.8)), 800, 1e-9);
+c.near("reassembly", ms(roundUpToAllowedValue(NtnTimer::REASSEMBLY, 4 * 0.02577)), 110, 1e-9);
+c.near("status prohibit", ms(roundDownToAllowedValue(NtnTimer::STATUS_PROHIBIT, 0.00423)), 4, 1e-9);
+c.near("backoff", ms(roundDownToAllowedValue(NtnTimer::RAC_BACKOFF, 0.0515)), 40, 1e-9);
+c.near("whole slots", durationToSlots(0.003, 0.001), 3, 0);
+c.near("part of a slot", durationToSlots(0.0031, 0.001), 4, 0);
+bool thrown = false;
+try { roundUpToAllowedValue(NtnTimer::REASSEMBLY, 2.3); } catch (cRuntimeError& e) { thrown = true; std::cout << "error: " << e.what() << std::endl; }
+expect("no allowed value", thrown);
+
+wait(7.5);
+
+// Slots
+std::cout << gnb->grants << " grants, " << gnb->received << " transmissions, " << gnb->nacks.size() << " slots with a NACK, "
+          << gnb->msg3Grants << " responses to a preamble, minimum hold time " << ms(ue->minHoldTime) << " ms" << std::endl;
+expect("grants", gnb->grants > 20 && ue->grants > 20 && ue->used > 20);
+expect("transmissions", gnb->received > 10);
+c.near("slots booked twice", gnb->slotsBookedTwice, 0, 0);
+c.near("received in another slot than the one booked", gnb->receivedElsewhere, 0, 0);
+c.near("grants with no activation time", ue->immediateGrants, 0, 0);
+c.near("grants used at another time", ue->usedAtAnotherTime, 0, 0);
+c.near("grants for the same slot", ue->dropped, 0, 0);
+expect("no grant is late", ue->minHoldTime >= SIMTIME_ZERO);
+if (strict)
+    expect("no time is wasted", ms(ue->minHoldTime) < 2);
+
+// Retransmissions
+int retransmissions = 0, excess = 0;
+for (auto& [key, count] : scheduler->retransmissions) {
+    retransmissions += count;
+    if (count > gnb->nacks[key])
+        excess++;
+}
+std::cout << retransmissions << " grants for a retransmission" << std::endl;
+c.near("more grants than NACKs", excess, 0, 0);
+
+// Msg3
+expect("responses to a preamble", gnb->msg3Grants > 0);
+c.near("not of CQI 1, or too small", gnb->badMsg3Grants, 0, 0);
+expect("the MCS follows the channel otherwise", gnb->robustGrants < gnb->grants - gnb->msg3Grants);
+
+// Timers of the MAC
+double slot = ue->slot() * 1000;
+c.near("response window", ms(ue->responseWindow()), cell + 40 + slot / 2, slot / 2 + 1e-6);
+c.near("BSR retransmission", ms(ue->retxBsr()), 640, 1e-9);
+c.near("maximum backoff", ms(ue->backoffMax()), 960, 1e-9);
+double terrestrialSlot = terrestrialUe->slot() * 1000;
+c.near("terrestrial: response window", ms(terrestrialUe->responseWindow()), 20 * terrestrialSlot, 1e-9);
+c.near("terrestrial: BSR retransmission", ms(terrestrialUe->retxBsr()), 320 * terrestrialSlot, 1e-9);
+c.near("terrestrial: maximum backoff", ms(terrestrialUe->backoffMax()), 20 * terrestrialSlot, 1e-9);
+expect("terrestrial: grants valid at once", terrestrialUe->grants > 100 && terrestrialUe->immediateGrants == terrestrialUe->grants);
+
+// Timers of RLC
+for (const char *node : { "gnb", "ue[0]", "terrestrialUe" }) {
+    double expected = node[0] == 't' ? 80 : 2200;
+    auto entities = findModules<NtnNrRlcUmRxEntity>(network->getModuleByPath(node));
+    expect(std::string(node) + ": UM bearer", !entities.empty());
+    for (auto entity : entities)
+        c.near(std::string(node) + ": UM reassembly", ms(UmRx::reassembly(entity)), expected, 1e-9);
+}
+auto createAm = [&] (const char *node, const char *mac, const char *name) {
+    cModule *nic = network->getModuleByPath(node)->getSubmodule("cellularNic");
+    cModule *entity = cModuleType::get("simu5g.ntn.stack.rlc.NtnNrRlcAmEntity")->create(name, nic);
+    entity->par("macModule") = std::string("^.") + mac;
+    entity->finalizeParameters();
+    entity->buildInside();
+    entity->callInitialize();
+    return entity;
+};
+auto checkAm = [&] (const char *node, const char *mac, double poll, double reassembly, double prohibit) {
+    cModule *entity = createAm(node, mac, "testAm");
+    c.near(std::string(node) + ": poll", ms(AmTx::poll(check_and_cast<NtnNrRlcAmTxEntity *>(entity->getSubmodule("tx")))), poll, 1e-9);
+    auto rx = check_and_cast<NtnNrRlcAmRxEntity *>(entity->getSubmodule("rx"));
+    c.near(std::string(node) + ": AM reassembly", ms(AmRx::reassembly(rx)), reassembly, 1e-9);
+    c.near(std::string(node) + ": status prohibit", ms(AmRx::prohibit(rx)), prohibit, 1e-9);
+    entity->deleteModule();
+};
+checkAm("gnb", "mac", 800, 2200, 250);
+checkAm("ue[0]", "nrMac", 800, 2200, 250);
+checkAm("terrestrialUe", "nrMac", 80, 80, 100);
+thrown = false;
+try { createAm("gnb", "mac", "shortPoll"); } catch (cRuntimeError& e) { thrown = strstr(e.what(), "round-trip") != nullptr; std::cout << "error: " << e.what() << std::endl; }
+expect("poll timer shorter than the round trip", thrown);
+
+// Grants handed to the UE directly, on a carrier it does not have
+{
+    cContextSwitcher context(ue);
+    int held = ue->held();
+    ue->receiveGrant(simTime() + 1);
+    ue->receiveGrant(simTime() + 1);
+    c.near("the second grant for a slot is dropped", ue->held(), held + 1, 0);
+    thrown = false;
+    try { ue->receiveGrant(simTime() - 0.001); } catch (cRuntimeError& e) { thrown = true; std::cout << "error: " << e.what() << std::endl; }
+    expect("late grant", thrown);
+    ue->doHandover(NODEID_NONE);
+    c.near("grants held out of the cell", ue->held(), 0, 0);
+}
+c.summary();
+endSimulation();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:
