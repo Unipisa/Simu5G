@@ -147,6 +147,8 @@ cmdenv-log-prefix = ""
 *.binder.printTrafficGeneratorConfig = false
 
 *.gnb.cellularNic.phy.typename = "ProbePhyGnb"
+# by default the UE sends no H-ARQ feedback over a satellite
+*.gnb.cellularNic.mac.ntnDownlinkHarqFeedbackDisabled = ""
 *.*.cellularNic.nrPhy.typename = "ProbePhyUe"
 **.enableHandover = true
 # the beacons of a satellite cell are measured as RSRP, the default threshold is a SINR

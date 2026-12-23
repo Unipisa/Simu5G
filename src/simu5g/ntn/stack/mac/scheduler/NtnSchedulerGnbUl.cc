@@ -21,6 +21,13 @@ using namespace omnetpp;
 
 Define_Module(NtnSchedulerGnbUl);
 
+bool NtnSchedulerGnbUl::checkEligibility(MacNodeId id, Codeword& cw, GHz carrierFrequency)
+{
+    // the base class knows only the processes with a PDU that has already been received
+    return NrSchedulerGnbUl::checkEligibility(id, cw, carrierFrequency)
+           && check_and_cast<NtnNrMacGnb *>(mac_.get())->hasFreeUlHarqProcess(id, carrierFrequency);
+}
+
 bool NtnSchedulerGnbUl::racschedule(GHz carrierFrequency, BandLimitVector *bandLim)
 {
     if (!check_and_cast<NtnNrMacGnb *>(mac_.get())->isSatelliteCell())

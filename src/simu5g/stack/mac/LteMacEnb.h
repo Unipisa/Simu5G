@@ -146,6 +146,9 @@ class LteMacEnb : public LteMacBase
      */
     void macPduMake(MacCid cid) override;
 
+    /// Factory for the TX HARQ buffer created upon first transmission towards a UE.
+    virtual LteHarqBufferTx *createTxHarqBuffer(MacNodeId destId);
+
     /**
      * macPduUnmake() extracts SDUs from a received MAC
      * PDU and sends them to the upper layer.

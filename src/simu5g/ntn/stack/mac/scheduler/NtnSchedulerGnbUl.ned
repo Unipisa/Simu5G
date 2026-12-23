@@ -15,8 +15,10 @@ package simu5g.ntn.stack.mac.scheduler;
 import simu5g.stack.mac.scheduler.NrSchedulerGnbUl;
 
 //
-// The uplink scheduler of ~NtnNrMacGnb. It is ~NrSchedulerGnbUl, except for the
-// grants that respond to a random access in a satellite cell:
+// The uplink scheduler of ~NtnNrMacGnb. It is ~NrSchedulerGnbUl, except that
+// in a satellite cell a UE gets no grant for new data while the grants that it
+// already has take all of its H-ARQ processes, and for the grants that respond to
+// a random access:
 //
 //  - they have a fixed, robust MCS. The channel of the UE may be unknown, and the
 //    loss of the transmission costs a round trip;

@@ -1,0 +1,295 @@
+%description:
+H-ARQ processes with and without feedback in the GEO scenario of simulations/nr/ntn_smoke, with probes in
+the MACs. In the same network a second UE of the same type is served by a terrestrial cell.
+
+The runs are: the default configuration with RLC UM and with RLC AM; processes of both kinds in both
+directions, with UM and with AM; only 3 processes, all of them without feedback.
+
+Checked:
+- the UE has the processes of its gNodeB, and in a terrestrial cell those of harqProcesses;
+- a process without feedback gets no feedback and no retransmission, and is not used again before the
+  receiver has decoded the previous PDU;
+- a process with feedback gets one feedback for each transmission, and new data only after that;
+- UM data goes on the processes with feedback and AM data on the others, as long as there are free ones;
+- the gNodeB does not grant new data to a UE with no free process;
+- the values of the parameters that are not valid.
+
+%includes:
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
+#include "simu5g/stack/mac/buffer/harq/LteHarqBufferRx.h"
+#include "simu5g/stack/mac/buffer/harq/LteHarqBufferTx.h"
+#include "simu5g/stack/mac/buffer/harq/LteHarqProcessTx.h"
+#include "simu5g/stack/mac/packet/LteHarqFeedback_m.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+// What a MAC transmits, by H-ARQ process
+struct Probe
+{
+    std::vector<bool> feedback; // of the processes that this MAC transmits on
+    std::map<int, simtime_t> lastTx;
+    std::map<int, bool> waiting;
+    int withFeedback = 0, withoutFeedback = 0, retransmissions = 0, received = 0;
+    int unknownProcess = 0, reusedTooEarly = 0, usedWhileWaiting = 0, wrongRetransmission = 0, wrongKind = 0, wrongFeedback = 0;
+
+    void transmitted(const UserControlInfo *info, LteHarqBufferTx *buffer, bool um, simtime_t slot)
+    {
+        int acid = info->getAcid();
+        if (acid >= (int)feedback.size()) {
+            unknownProcess++;
+            return;
+        }
+        (feedback[acid] ? withFeedback : withoutFeedback)++;
+        if (waiting[acid])
+            usedWhileWaiting++;
+        waiting[acid] = feedback[acid];
+        if (!info->getNdi()) {
+            retransmissions++;
+            if (!feedback[acid])
+                wrongRetransmission++;
+        }
+        else {
+            if (!feedback[acid] && lastTx.count(acid) && simTime() - lastTx[acid] < 5 * slot)
+                reusedTooEarly++;
+            if (feedback[acid] != um)
+                for (int i = 0; i < (int)feedback.size(); i++)
+                    if (feedback[i] == um && buffer->getProcess(i)->isEmpty() && (um || !lastTx.count(i) || simTime() - lastTx[i] >= 5 * slot)) {
+                        wrongKind++;
+                        break;
+                    }
+        }
+        lastTx[acid] = simTime();
+    }
+
+    void feedbackReceived(int acid)
+    {
+        received++;
+        if (!waiting[acid])
+            wrongFeedback++;
+        waiting[acid] = false;
+    }
+};
+
+class ProbeMacGnb : public NtnNrMacGnb
+{
+  public:
+    Probe probe;
+    bool um = true;
+
+  protected:
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        auto info = check_and_cast<inet::Packet *>(pkt)->getTag<UserControlInfo>();
+        if (info->getFrameType() == DATAPKT)
+            probe.transmitted(info.get(), harqTxBuffers_.at(info->getCarrierFrequency()).at(info->getDestId()), um, ttiPeriod_);
+        NtnNrMacGnb::sendLowerPackets(pkt);
+    }
+
+    void handleMessage(cMessage *msg) override
+    {
+        if (msg->arrivedOn("phyIn")) {
+            auto pkt = check_and_cast<inet::Packet *>(msg);
+            if (pkt->getTag<UserControlInfo>()->getFrameType() == HARQPKT)
+                probe.feedbackReceived(pkt->peekAtFront<LteHarqFeedback>()->getAcid());
+        }
+        NtnNrMacGnb::handleMessage(msg);
+    }
+};
+Define_Module(ProbeMacGnb);
+
+class ProbeMacUe : public NtnNrMacUe
+{
+  public:
+    Probe probe;
+    bool um = true;
+    int stalls = 0, grants = 0;
+
+    int numTxProcesses() { return harqTxBuffers_.begin()->second.begin()->second->getNumProcesses(); }
+    int numRxProcesses() { return harqRxBuffers_.begin()->second.begin()->second->getProcesses(); }
+
+  protected:
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        auto info = check_and_cast<inet::Packet *>(pkt)->getTag<UserControlInfo>();
+        if (info->getFrameType() == DATAPKT)
+            // a PDU with no data, only a report, goes on the processes for UM
+            probe.transmitted(info.get(), harqTxBuffers_.at(info->getCarrierFrequency()).at(info->getDestId()), um || emptyScheduleList_, ttiPeriod_);
+        NtnNrMacUe::sendLowerPackets(pkt);
+    }
+
+    void handleMessage(cMessage *msg) override
+    {
+        if (msg->arrivedOn("phyIn")) {
+            auto pkt = check_and_cast<inet::Packet *>(msg);
+            if (pkt->getTag<UserControlInfo>()->getFrameType() == HARQPKT)
+                probe.feedbackReceived(pkt->peekAtFront<LteHarqFeedback>()->getAcid());
+            if (pkt->getTag<UserControlInfo>()->getFrameType() == GRANTPKT)
+                grants++;
+        }
+        NtnNrMacUe::handleMessage(msg);
+    }
+
+    bool isUlGrantBlockedByHarq(GHz carrierFrequency) override
+    {
+        bool blocked = NtnNrMacUe::isUlGrantBlockedByHarq(carrierFrequency);
+        stalls += blocked;
+        return blocked;
+    }
+};
+Define_Module(ProbeMacUe);
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.nodes.gNodeB;
+import simu5g.ntn.nodes.NtnNrUe;
+import simu5g.ntn.stack.mac.NtnNrMacGnb;
+import simu5g.ntn.stack.mac.NtnNrMacUe;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+module ProbeMacGnb extends NtnNrMacGnb
+{
+    @class(ProbeMacGnb);
+}
+
+module ProbeMacUe extends NtnNrMacUe
+{
+    @class(ProbeMacUe);
+}
+
+network Harness extends NtnGeo
+{
+    parameters:
+        string rlcMode;
+        int numDlWithFeedback;
+        int numUlWithFeedback;
+    submodules:
+        terrestrialGnb: gNodeB;
+        terrestrialUe: NtnNrUe;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> terrestrialGnb.ppp;
+}
+
+%inifile: omnetpp.ini
+[Config HarqFeedback]
+extends = GeoSat
+network = Harness
+sim-time-limit = 8s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.gnb.cellularNic.mac.typename = "ProbeMacGnb"
+*.*.cellularNic.nrMac.typename = "ProbeMacUe"
+
+*.rlcMode = ${mode = "UM", "AM", "UM", "AM", "UM"}
+*.bearerConfigurator.onDemandDrbs = [{coreNetwork: "5gc", isDefault: true, suppressSdapHeader: true, lcg: 0, rlcMode: ${mode}}]
+*.gnb.cellularNic.mac.ntnHarqProcesses = ${32, 32, 32, 32, 3 ! mode}
+*.gnb.cellularNic.mac.ntnDownlinkHarqFeedbackDisabled = ${"all", "all", "4-31", "4-31", "all" ! mode}
+*.gnb.cellularNic.mac.ntnUplinkHarqModeB = ${"", "", "8, 10-31", "8, 10-31", "all" ! mode}
+*.numDlWithFeedback = ${0, 0, 4, 4, 0 ! mode}
+*.numUlWithFeedback = ${32, 32, 9, 9, 0 ! mode}
+
+*.terrestrialGnb.mobility.initialX = 600m
+*.terrestrialGnb.mobility.initialY = 700m
+*.terrestrialUe.mobility.initialX = 650m
+*.terrestrialUe.mobility.initialY = 700m
+*.terrestrialUe.servingNodeId = 0
+*.terrestrialUe.nrServingNodeId = 2
+*.terrestrialUe.numApps = 1
+*.terrestrialUe.app[0].typename = "CbrSender"
+*.terrestrialUe.app[0].localPort = 3090
+*.terrestrialUe.app[0].destAddress = "server"
+*.terrestrialUe.app[0].destPort = 10002
+*.terrestrialUe.app[0].startTime = 0.05s
+*.server.numApps = 3
+*.server.app[2].typename = "CbrReceiver"
+*.server.app[2].localPort = 10002
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c HarqFeedback
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *gnb = check_and_cast<ProbeMacGnb *>(network->getModuleByPath("gnb.cellularNic.mac"));
+auto *ue = check_and_cast<ProbeMacUe *>(network->getModuleByPath("ue[0].cellularNic.nrMac"));
+auto *terrestrialUe = check_and_cast<ProbeMacUe *>(network->getModuleByPath("terrestrialUe.cellularNic.nrMac"));
+bool um = !strcmp(network->par("rlcMode"), "UM");
+int numProcesses = gnb->par("ntnHarqProcesses");
+
+gnb->um = ue->um = um;
+gnb->probe.feedback = gnb->getHarqFeedback(DL);
+ue->probe.feedback = gnb->getHarqFeedback(UL);
+terrestrialUe->probe.feedback = std::vector<bool>(5, true);
+int numDl = std::count(gnb->probe.feedback.begin(), gnb->probe.feedback.end(), true);
+int numUl = std::count(ue->probe.feedback.begin(), ue->probe.feedback.end(), true);
+c.near("downlink processes with feedback", numDl, network->par("numDlWithFeedback").intValue(), 0);
+c.near("uplink processes with feedback", numUl, network->par("numUlWithFeedback").intValue(), 0);
+c.near("number of processes", gnb->probe.feedback.size(), numProcesses, 0);
+
+wait(7.5);
+
+c.near("processes of the UE, uplink", ue->numTxProcesses(), numProcesses, 0);
+c.near("processes of the UE, downlink", ue->numRxProcesses(), numProcesses, 0);
+c.near("processes in the terrestrial cell, uplink", terrestrialUe->numTxProcesses(), 5, 0);
+
+auto check = [&] (const std::string& name, const Probe& p, int numWithFeedback, int num) {
+    std::cout << name << ": " << p.withFeedback << " transmissions with feedback, " << p.withoutFeedback << " without, "
+              << p.retransmissions << " retransmissions, " << p.received << " feedbacks" << std::endl;
+    expect(name + ": transmissions", p.withFeedback + p.withoutFeedback > 30);
+    expect(name + ": kinds of processes used", (p.withFeedback > 0) <= (numWithFeedback > 0) && (p.withoutFeedback > 0) <= (numWithFeedback < num));
+    c.near(name + ": unknown process", p.unknownProcess, 0, 0);
+    c.near(name + ": process used while its feedback is awaited", p.usedWhileWaiting, 0, 0);
+    c.near(name + ": process used again too early", p.reusedTooEarly, 0, 0);
+    c.near(name + ": retransmission on a process without feedback", p.wrongRetransmission, 0, 0);
+    c.near(name + ": feedback that was not awaited", p.wrongFeedback, 0, 0);
+    c.near(name + ": process of the wrong kind", p.wrongKind, 0, 0);
+    expect(name + ": feedback", (p.received > 0) == (numWithFeedback > 0 && p.withFeedback > 0) && p.received <= p.withFeedback);
+};
+check("downlink", gnb->probe, numDl, numProcesses);
+check("uplink", ue->probe, numUl, numProcesses);
+check("terrestrial uplink", terrestrialUe->probe, 5, 5);
+
+std::cout << ue->grants << " uplink grants, " << ue->stalls << " with no free process" << std::endl;
+expect("grants with no free process", ue->stalls <= 0.1 * ue->grants);
+
+// Values that are not valid
+auto rejected = [&] (const char *processes, const char *disabled) {
+    cModule *nic = network->getModuleByPath("gnb.cellularNic");
+    cModule *mac = cModuleType::get("simu5g.ntn.stack.mac.NtnNrMacGnb")->create("testMac", nic);
+    mac->par("ntnHarqProcesses").parse(processes);
+    mac->par("ntnUplinkHarqModeB") = disabled;
+    mac->par("macNodeId") = 1;
+    mac->finalizeParameters();
+    std::string message;
+    try { cContextSwitcher context(mac); mac->callInitialize(INITSTAGE_LOCAL); } catch (std::exception& e) { message = e.what(); }
+    std::cout << processes << " processes, '" << disabled << "': " << message << std::endl;
+    mac->deleteModule();
+    return message.find("process") != std::string::npos;
+};
+expect("33 processes", rejected("33", ""));
+expect("process out of range", rejected("32", "0,30-32"));
+expect("reversed range", rejected("32", "7-4"));
+expect("not a number", rejected("32", "1-x"));
+c.summary();
+endSimulation();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

@@ -13,6 +13,9 @@
 #include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
 
 #include "simu5g/ntn/common/NtnTimers.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/ntn/stack/mac/buffer/harq/NtnHarqBufferRx.h"
+#include "simu5g/ntn/stack/mac/buffer/harq/NtnHarqBufferTx.h"
 
 namespace simu5g {
 
@@ -23,6 +26,8 @@ Define_Module(NtnNrMacUe);
 simsignal_t NtnNrMacUe::ntnGrantHoldTimeSignal_ = registerSignal("ntnGrantHoldTime");
 simsignal_t NtnNrMacUe::ntnHeldGrantsSignal_ = registerSignal("ntnHeldGrants");
 simsignal_t NtnNrMacUe::ntnGrantDroppedSignal_ = registerSignal("ntnGrantDropped");
+simsignal_t NtnNrMacUe::ntnHarqTxOccupancySignal_ = registerSignal("ntnHarqTxOccupancy");
+simsignal_t NtnNrMacUe::ntnHarqTxStallSignal_ = registerSignal("ntnHarqTxStall");
 
 void NtnNrMacUe::initialize(int stage)
 {
@@ -39,6 +44,69 @@ void NtnNrMacUe::handleSelfMessage()
     updateTimers();
     activateGrants();
     NrMacUe::handleSelfMessage();
+    emitHarqOccupancy();
+}
+
+NtnNrMacGnb *NtnNrMacUe::findSatelliteCellMac() const
+{
+    if (cellId_ == NODEID_NONE || ntnBinder_->getGnbAssociation(cellId_) == nullptr)
+        return nullptr;
+    return check_and_cast<NtnNrMacGnb *>(binder_->getMacByNodeId(cellId_));
+}
+
+LteHarqBufferTx *NtnNrMacUe::createTxHarqBuffer(MacNodeId destId, Direction dir)
+{
+    NtnNrMacGnb *gnbMac = findSatelliteCellMac();
+    if (gnbMac == nullptr)
+        return NrMacUe::createTxHarqBuffer(destId, dir);
+    return new NtnHarqBufferTx(binder_, this, gnbMac, gnbMac->getHarqFeedback(UL));
+}
+
+LteHarqBufferRx *NtnNrMacUe::createRxHarqBuffer(MacNodeId src, const UserControlInfo *userInfo)
+{
+    NtnNrMacGnb *gnbMac = findSatelliteCellMac();
+    if (gnbMac == nullptr)
+        return NrMacUe::createRxHarqBuffer(src, userInfo);
+    return new NtnHarqBufferRx(this, binder_, src, gnbMac->getHarqFeedback(DL));
+}
+
+void NtnNrMacUe::macPduMake(MacCid cid)
+{
+    // The losses are recovered by RLC AM, but not by the other modes, nor if the PDU has only a BSR.
+    // This plays the role of allowedHARQ-mode of TS 38.331
+    feedbackPreferred_ = emptyScheduleList_;
+    for (const auto& [carrierFrequency, connections] : scheduleList_)
+        for (const auto& [connection, numSdus] : *connections)
+            if (getLogicalChannelConfig(connection.first).rlcMode != AM)
+                feedbackPreferred_ = true;
+
+    NrMacUe::macPduMake(cid);
+}
+
+UnitList NtnNrMacUe::reserveTxHarqUnits(LteHarqBufferTx *txBuf, Direction dir)
+{
+    if (auto buffer = dynamic_cast<NtnHarqBufferTx *>(txBuf))
+        buffer->setFeedbackPreferred(feedbackPreferred_);
+    return NrMacUe::reserveTxHarqUnits(txBuf, dir);
+}
+
+bool NtnNrMacUe::isUlGrantBlockedByHarq(GHz carrierFrequency)
+{
+    bool blocked = NrMacUe::isUlGrantBlockedByHarq(carrierFrequency);
+    if (blocked)
+        emit(ntnHarqTxStallSignal_, 1UL);
+    return blocked;
+}
+
+void NtnNrMacUe::emitHarqOccupancy()
+{
+    unsigned long numBusy = 0;
+    for (const auto& [carrierFrequency, buffers] : harqTxBuffers_)
+        for (const auto& [destId, buffer] : buffers)
+            for (unsigned int i = 0; i < buffer->getNumProcesses(); i++)
+                if (!buffer->getProcess(i)->isEmpty())
+                    numBusy++;
+    emit(ntnHarqTxOccupancySignal_, numBusy);
 }
 
 void NtnNrMacUe::updateTimers()

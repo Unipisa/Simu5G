@@ -23,6 +23,8 @@
 
 namespace simu5g {
 
+class NtnNrMacGnb;
+
 /**
  * See the NED documentation of NtnNrMacUe.
  */
@@ -32,6 +34,8 @@ class NtnNrMacUe : public NrMacUe
     static simsignal_t ntnGrantHoldTimeSignal_;
     static simsignal_t ntnHeldGrantsSignal_;
     static simsignal_t ntnGrantDroppedSignal_;
+    static simsignal_t ntnHarqTxOccupancySignal_;
+    static simsignal_t ntnHarqTxStallSignal_;
 
     inet::ModuleRefByPar<NtnBinder> ntnBinder_;
 
@@ -43,10 +47,23 @@ class NtnNrMacUe : public NrMacUe
     // The round-trip delay of the cell that the timers are set for, zero for those of a terrestrial cell
     simtime_t timersRoundTripDelay_ = SIMTIME_ZERO;
 
+    // Whether the PDUs being made should be given an H-ARQ process with feedback
+    bool feedbackPreferred_ = true;
+
   protected:
     void initialize(int stage) override;
     void handleSelfMessage() override;
     void macHandleGrant(cPacket *pkt) override;
+    void macPduMake(MacCid cid) override;
+    LteHarqBufferTx *createTxHarqBuffer(MacNodeId destId, Direction dir) override;
+    LteHarqBufferRx *createRxHarqBuffer(MacNodeId src, const UserControlInfo *userInfo) override;
+    UnitList reserveTxHarqUnits(LteHarqBufferTx *txBuf, Direction dir) override;
+    bool isUlGrantBlockedByHarq(GHz carrierFrequency) override;
+
+    /** The MAC of the serving gNodeB, nullptr if the cell is not a satellite one. */
+    virtual NtnNrMacGnb *findSatelliteCellMac() const;
+
+    virtual void emitHarqOccupancy();
 
     /** Sets the timers of the random access and of the BSR for the cell that serves the UE. */
     virtual void updateTimers();

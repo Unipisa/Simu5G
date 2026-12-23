@@ -589,8 +589,7 @@ void LteMacEnb::macPduMake(MacCid cid)
             }
             else {
                 // FIXME: possible memory leak
-                LteMacBase *destMac = binder_->getMacFromMacNodeId(destId);
-                LteHarqBufferTx *hb = new LteHarqBufferTx(binder_, harqProcesses_, this, destMac);
+                LteHarqBufferTx *hb = createTxHarqBuffer(destId);
                 harqTxBuffers[destId] = hb;
                 txBuf = hb;
             }
@@ -609,6 +608,11 @@ void LteMacEnb::macPduMake(MacCid cid)
         }
     }
     EV << "------ END LteMacEnb::macPduMake ------\n";
+}
+
+LteHarqBufferTx *LteMacEnb::createTxHarqBuffer(MacNodeId destId)
+{
+    return new LteHarqBufferTx(binder_, harqProcesses_, this, binder_->getMacFromMacNodeId(destId));
 }
 
 void LteMacEnb::macPduUnmake(cPacket *cpkt)

@@ -20,6 +20,8 @@ import simu5g.stack.mac.NrMacUe;
 //
 //  - an uplink grant is for the time that the gNodeB tells (see ~NtnNrMacGnb),
 //    and the UE holds it until then;
+//  - the H-ARQ processes are those of the gNodeB (see ~NtnNrMacGnb), not those of
+//    harqProcesses;
 //  - the timers of the random access and of the buffer status reports are those of
 //    the parameters below, which replace raResponseWindow, retxBsrTimer,
 //    racBackoffMin and racBackoffMax. The latter still apply in a terrestrial cell.
@@ -51,4 +53,8 @@ module NtnNrMacUe extends NrMacUe
         @statistic[ntnHeldGrants](title="Uplink grants held"; source="ntnHeldGrants"; record=mean,max);
         @signal[ntnGrantDropped](type=unsigned long);
         @statistic[ntnGrantDropped](title="Uplink grants for the same slot as another"; source="ntnGrantDropped"; record=count);
+        @signal[ntnHarqTxOccupancy](type=unsigned long);
+        @statistic[ntnHarqTxOccupancy](title="Uplink H-ARQ processes in use"; source="ntnHarqTxOccupancy"; record=mean,max);
+        @signal[ntnHarqTxStall](type=unsigned long);
+        @statistic[ntnHarqTxStall](title="Uplink grants that could not be used, as all H-ARQ processes were in use"; source="ntnHarqTxStall"; record=count);
 }

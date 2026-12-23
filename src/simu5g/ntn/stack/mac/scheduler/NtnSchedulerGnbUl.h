@@ -35,6 +35,7 @@ class NtnSchedulerGnbUl : public NrSchedulerGnbUl
     std::vector<ReplacedTxParams> replacedTxParams_;
 
   public:
+    bool checkEligibility(MacNodeId id, Codeword& cw, GHz carrierFrequency) override;
     bool racschedule(GHz carrierFrequency, BandLimitVector *bandLim = nullptr) override;
 
     /** Gives the AMC back the parameters that racschedule() replaced, when the grants of the slot have been sent. */

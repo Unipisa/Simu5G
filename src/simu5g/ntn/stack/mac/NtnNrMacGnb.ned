@@ -16,7 +16,7 @@ import simu5g.stack.mac.NrMacGnb;
 
 //
 // The MAC of a gNodeB that serves its cell through a transparent satellite. It
-// is ~NrMacGnb, except for the timing of the uplink grants.
+// is ~NrMacGnb, except for the timing of the uplink grants and for H-ARQ.
 //
 // The resource blocks of an uplink grant are those of the slot in which the
 // transmission will be received, a fixed number of slots after the one in which
@@ -28,6 +28,18 @@ import simu5g.stack.mac.NrMacGnb;
 // first preamble (TS 38.211, 4.3.1).
 //
 // The slots are those of the carrier of the grant.
+//
+// A satellite cell has the H-ARQ processes of the parameters below instead of
+// harqProcesses. Its UEs (~NtnNrMacUe) have the same, which they take from here.
+// A process without feedback is free as soon as its PDU has been sent, and a PDU
+// that is received with errors is lost. This avoids waiting for one round trip
+// before the process can be used again (TR 38.821, 7.2.1.4). If there are
+// processes of both kinds, the data of RLC AM, which recovers the losses, goes on
+// those without feedback, and any other data on those with feedback, as long as
+// there are free ones.
+//
+// The gNodeB does not grant new uplink data to a UE whose uplink processes are
+// all taken by the previous grants.
 //
 // In a cell with no satellite (see ~NtnBinder) it works as ~NrMacGnb.
 //
@@ -42,6 +54,14 @@ module NtnNrMacGnb extends NrMacGnb
         // Added to the time between a grant and its transmission. It has to cover the delay
         // of the wired link to the gateway, if that has any
         double ntnGrantProcessingDelay @unit(s) = default(0s);
+
+        int ntnHarqProcesses = default(32);    // Per UE and carrier, in each direction. From 1 to 32
+
+        // The processes without feedback: "all", or a list of numbers and ranges such as "0,4-7". They are
+        // downlinkHARQ-FeedbackDisabled and the mode B of uplinkHARQ-Mode of TS 38.331. The uplink
+        // has feedback by default, as the loss of a buffer status report costs more than one round trip
+        string ntnDownlinkHarqFeedbackDisabled = default("all");
+        string ntnUplinkHarqModeB = default("");
 
         @signal[ntnGrantActivationLead](type=simtime_t);
         @statistic[ntnGrantActivationLead](title="Time between an uplink grant and the transmission it is for"; unit="s"; source="ntnGrantActivationLead"; record=mean,min,max);
