@@ -38,6 +38,8 @@ class NtnNrMacUe : public NrMacUe
     static simsignal_t ntnHarqTxStallSignal_;
     static simsignal_t ntnRacPreambleSignal_;
     static simsignal_t ntnRacProblemSignal_;
+    static simsignal_t ntnBsrSentSignal_;
+    static simsignal_t ntnPaddingBsrSentSignal_;
 
     inet::ModuleRefByPar<NtnBinder> ntnBinder_;
 
@@ -54,6 +56,14 @@ class NtnNrMacUe : public NrMacUe
     simtime_t msg3Time_ = SIMTIME_ZERO;
     simtime_t contentionResolutionDeadline_ = SIMTIME_ZERO;
 
+    // Whether one of the BSRs waiting to be sent (bsrTriggered_) is a Regular one, for which the UE may do a random access
+    bool regularBsrTriggered_ = false;
+
+    // Timers of the BSRs, and when they expire (zero if they are not running)
+    simtime_t retxBsrTimer_ = SIMTIME_ZERO;
+    simtime_t retxBsrExpiry_ = SIMTIME_ZERO;
+    simtime_t periodicBsrExpiry_ = SIMTIME_ZERO;
+
     // Whether the PDUs being made should be given an H-ARQ process with feedback
     bool feedbackPreferred_ = true;
 
@@ -63,6 +73,7 @@ class NtnNrMacUe : public NrMacUe
     void macHandleGrant(cPacket *pkt) override;
     void macHandleRac(cPacket *pkt) override;
     void checkRAC() override;
+    bool bufferizePacket(cPacket *pkt) override;
     void macPduMake(MacCid cid) override;
     LteHarqBufferTx *createTxHarqBuffer(MacNodeId destId, Direction dir) override;
     LteHarqBufferRx *createRxHarqBuffer(MacNodeId src, const UserControlInfo *userInfo) override;
@@ -85,8 +96,16 @@ class NtnNrMacUe : public NrMacUe
     virtual simtime_t computeContentionResolutionDeadline(simtime_t startTime) const;
     virtual bool isMsg3Nacked() const;
 
-    /** Abandons a random access in progress. */
-    virtual void resetRandomAccess();
+    /** Triggers the BSRs whose timer has expired. */
+    virtual void checkBsrTimers();
+
+    virtual void triggerRegularBsr();
+
+    /** Puts a BSR in the space left by the data in the PDUs just made. Returns whether it did. */
+    virtual bool addPaddingBsr();
+
+    /** Abandons a random access in progress and the BSRs waiting to be sent. */
+    virtual void resetRandomAccessAndBsr();
 
     /** Sets the timers of the random access and of the BSR for the cell that serves the UE. */
     virtual void updateTimers();

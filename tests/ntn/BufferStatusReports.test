@@ -1,0 +1,244 @@
+%description:
+Buffer status reports in the GEO scenario of simulations/nr/ntn_smoke, with probes in the MACs.
+
+The runs are: more uplink data than the UE can send, with no grant reaching the UE from 3 s to 5 s; a packet
+every 2 s; less data than the UE can send, with a better channel.
+
+Checked:
+- a report has the data that is left after the PDU that carries it;
+- a PDU has a report if it has space for one or if periodicBSR-Timer has expired since the last report;
+- the UE does a random access only for a Regular BSR: with new data, or at the expiry of retxBSR-Timer;
+- new data triggers a Regular BSR if there was none of the same group or of one that is served before;
+- nothing is left of the reports when the queues are deleted.
+
+%includes:
+#include <cstring>
+#include <vector>
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
+#include "simu5g/stack/mac/packet/LteMacPdu.h"
+#include "simu5g/stack/rlc/packet/PdcpTrackingTag_m.h"
+#include "simu5g/stack/rlc/packet/LteRlcNewDataTag_m.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+class ProbeMacGnb : public NtnNrMacGnb
+{
+  public:
+    simtime_t mutedFrom = SIMTIME_MAX, mutedUntil = SIMTIME_MAX;
+
+  protected:
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        bool isGrant = check_and_cast<inet::Packet *>(pkt)->getTag<UserControlInfo>()->getFrameType() == GRANTPKT;
+        if (isGrant && simTime() >= mutedFrom && simTime() < mutedUntil)
+            delete pkt;
+        else
+            NtnNrMacGnb::sendLowerPackets(pkt);
+    }
+};
+Define_Module(ProbeMacGnb);
+
+class ProbeMacUe : public NtnNrMacUe
+{
+  public:
+    int pdus = 0, reports = 0, zeroReports = 0, wrongReports = 0, missingPaddingReports = 0, missingPeriodicReports = 0;
+    int paddingReports = 0, regularTriggers = 0, wrongPreambles = 0;
+    std::vector<simtime_t> preambles;
+    simtime_t lastReport, lastGrant, lastReportBeforePreamble, lastGrantBeforePreamble;
+    int64_t backlog = 0;
+
+    bool regular() { return regularBsrTriggered_; }
+    bool pending() { return bsrTriggered_ || retxBsrExpiry_ > SIMTIME_ZERO || periodicBsrExpiry_ > SIMTIME_ZERO; }
+
+    // New data in a group: whether it triggers a Regular BSR
+    bool triggers(int group)
+    {
+        bsrTriggered_ = regularBsrTriggered_ = false;
+        DrbId drbId = DrbId(20 + group);
+        MacCid cid(cellId_, drbIdToLcid(drbId));
+        LogicalChannelConfig config;
+        config.lcg = Lcg(group);
+        if (findLogicalChannelConfig(cid) == nullptr)
+            configureLogicalChannel(cid, config);
+        auto pkt = new inet::Packet("newData");
+        pkt->addTag<LteRlcNewDataTag>();
+        pkt->addTag<PdcpTrackingTag>()->setOriginalPacketLength(100);
+        auto info = pkt->addTag<FlowControlInfo>();
+        info->setSourceId(nodeId_);
+        info->setDestId(cellId_);
+        info->setDrbId(drbId);
+        info->setDirection(UL);
+        take(pkt);
+        bufferizePacket(pkt);
+        return regularBsrTriggered_;
+    }
+
+  protected:
+    void triggerRegularBsr() override
+    {
+        regularTriggers++;
+        NtnNrMacUe::triggerRegularBsr();
+    }
+
+    void macPduMake(MacCid cid) override
+    {
+        NtnNrMacUe::macPduMake(cid);
+        backlog = computeUlBsrSize();
+    }
+
+    void macHandleGrant(cPacket *pkt) override
+    {
+        lastGrant = simTime();
+        NtnNrMacUe::macHandleGrant(pkt);
+    }
+
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        auto packet = check_and_cast<inet::Packet *>(pkt);
+        auto info = packet->getTag<UserControlInfo>();
+        if (info->getFrameType() == RACPKT) {
+            if (!regularBsrTriggered_)
+                wrongPreambles++;
+            if (preambles.size() == 1) {
+                lastReportBeforePreamble = lastReport;
+                lastGrantBeforePreamble = lastGrant;
+            }
+            preambles.push_back(simTime());
+        }
+        if (info->getFrameType() == DATAPKT && info->getNdi()) {
+            pdus++;
+            auto pdu = packet->peekAtFront<LteMacPdu>();
+            if (pdu->hasCe()) {
+                auto bsr = check_and_cast<const MacBsr *>(pdu->getCe(0));
+                reports++;
+                paddingReports += simTime() - lastReport < 0.0095; // not a periodic one
+                zeroReports += bsr->getSize() == 0;
+                int64_t total = 0;
+                for (int i = 0; i < (int)bsr->getLcgSizeArraySize(); i++)
+                    total += bsr->getLcgSize(i);
+                if (bsr->getSize() != backlog || total != backlog)
+                    wrongReports++;
+                lastReport = simTime();
+            }
+            else {
+                int granted = schedulingGrant_.at(info->getCarrierFrequency())->getGrantedCwBytes(info->getCw());
+                if (granted - packet->getByteLength() >= 2)
+                    missingPaddingReports++;
+                if (simTime() - lastReport > 0.0105)
+                    missingPeriodicReports++;
+            }
+        }
+        NtnNrMacUe::sendLowerPackets(pkt);
+    }
+};
+Define_Module(ProbeMacUe);
+
+%file: harness.ned
+import simu5g.ntn.stack.mac.NtnNrMacGnb;
+import simu5g.ntn.stack.mac.NtnNrMacUe;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+module ProbeMacGnb extends NtnNrMacGnb
+{
+    @class(ProbeMacGnb);
+}
+
+module ProbeMacUe extends NtnNrMacUe
+{
+    @class(ProbeMacUe);
+}
+
+network Harness extends NtnGeo
+{
+    parameters:
+        string traffic;
+    submodules:
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[Config BufferStatusReports]
+extends = GeoSat
+network = Harness
+sim-time-limit = 10s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.gnb.cellularNic.mac.typename = "ProbeMacGnb"
+*.*.cellularNic.nrMac.typename = "ProbeMacUe"
+*.traffic = ${traffic = "excessive", "sparse", "moderate"}
+seed-set = ${0, 3, 3 ! traffic}
+*.ue[0].app[1].samplingTime = ${10ms, 2s, 10ms ! traffic}
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c BufferStatusReports
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+auto ms = [] (simtime_t t) { return t.dbl() * 1000; };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *gnb = check_and_cast<ProbeMacGnb *>(network->getModuleByPath("gnb.cellularNic.mac"));
+auto *ue = check_and_cast<ProbeMacUe *>(network->getModuleByPath("ue[0].cellularNic.nrMac"));
+std::string traffic = network->par("traffic").stringValue();
+if (traffic == "excessive") {
+    gnb->mutedFrom = 3;
+    gnb->mutedUntil = 5;
+}
+
+wait(9.5);
+
+std::cout << ue->pdus << " PDUs, " << ue->reports << " reports, " << ue->zeroReports << " with no data, " << ue->preambles.size() << " preambles, "
+          << ue->regularTriggers << " Regular BSRs" << std::endl;
+expect("reports", ue->reports > 4);
+c.near("reports of something else than the data left", ue->wrongReports, 0, 0);
+c.near("PDUs with space for a report and without it", ue->missingPaddingReports, 0, 0);
+c.near("PDUs with no report after the periodic timer", ue->missingPeriodicReports, 0, 0);
+c.near("preambles with no Regular BSR", ue->wrongPreambles, 0, 0);
+
+if (traffic == "sparse") {
+    // the packets are sent at 0.1, 2.1, 4.1, 6.1 and 8.1 s
+    // a grant that was not needed may restart retxBSR-Timer, which then expires during the next random access
+    expect("Regular BSRs", ue->regularTriggers >= 5);
+    c.near("preambles", ue->preambles.size(), 5, 0);
+    for (int i = 0; i < (int)ue->preambles.size(); i++)
+        c.near("delay of the preamble", ms(ue->preambles[i]) - 100 - 2000 * i, 1, 1.01);
+    expect("reports with no data", ue->zeroReports > 0);
+}
+if (traffic == "moderate")
+    expect("PDUs with space for a report", ue->paddingReports > 5);
+if (traffic == "excessive") {
+    expect("a second preamble", ue->preambles.size() > 1);
+    simtime_t start = std::max(ue->lastReportBeforePreamble, ue->lastGrantBeforePreamble);
+    std::cout << "last report " << ue->lastReportBeforePreamble << ", last grant " << ue->lastGrantBeforePreamble << ", preamble " << ue->preambles.at(1) << std::endl;
+    c.near("preamble at the expiry of retxBSR-Timer", ms(ue->preambles.at(1) - start), 641, 1.01);
+    expect("the reports go on", simTime() - ue->lastReport < 0.5);
+}
+
+{
+    cContextSwitcher context(ue);
+    ue->deleteQueues(MacNodeId(1));
+    expect("no BSR and no timer", !ue->pending() && !ue->regular());
+    expect("first data", ue->triggers(2));
+    expect("more data of the same group", !ue->triggers(2));
+    expect("data of a group that is served later", !ue->triggers(3));
+    expect("data of a group that is served before", ue->triggers(1));
+}
+c.summary();
+endSimulation();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

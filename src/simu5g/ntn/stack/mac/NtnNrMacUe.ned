@@ -25,6 +25,10 @@ import simu5g.stack.mac.NrMacUe;
 //  - the UE sends no preamble while it holds grants or waits for the resolution of
 //    the contention. After maxRacAttempts preambles with no success there is a radio
 //    link failure (TS 38.321, 5.1.4);
+//  - the UE does a random access only for a Regular BSR: when data arrives and there
+//    was none of the same or of a higher priority, or if retxBSR-Timer expires while
+//    there is data to send. It also sends a BSR in the first PDU after the expiry of
+//    periodicBSR-Timer, and in any PDU with enough space left (TS 38.321, 5.4.5);
 //  - the timers of the random access and of the buffer status reports are those of
 //    the parameters below, which replace raResponseWindow, retxBsrTimer,
 //    racBackoffMin and racBackoffMax. The latter still apply in a terrestrial cell.
@@ -50,6 +54,9 @@ module NtnNrMacUe extends NrMacUe
 
         double ntnRetxBsrTimer @unit(s) = default(-1s);    // By default the shortest that covers the round trip
 
+        // Not longer than the round trip: the data that arrives while the grants are on their way is not known to the gNodeB
+        double ntnPeriodicBsrTimer @unit(s) = default(10ms);
+
         // The backoff after a failed random access. The maximum is by default the longest within two round trips
         double ntnRacBackoffMin @unit(s) = default(0s);
         double ntnRacBackoffMax @unit(s) = default(-1s);
@@ -64,6 +71,10 @@ module NtnNrMacUe extends NrMacUe
         @statistic[ntnRacPreamble](title="Preambles sent"; source="ntnRacPreamble"; record=count);
         @signal[ntnRacProblem](type=unsigned long);
         @statistic[ntnRacProblem](title="Radio link failures due to random access"; source="ntnRacProblem"; record=count);
+        @signal[ntnBsrSent](type=unsigned long);
+        @statistic[ntnBsrSent](title="Buffer status reports sent"; source="ntnBsrSent"; record=count);
+        @signal[ntnPaddingBsrSent](type=unsigned long);
+        @statistic[ntnPaddingBsrSent](title="Buffer status reports sent in the space left by the data"; source="ntnPaddingBsrSent"; record=count);
         @signal[ntnHarqTxOccupancy](type=unsigned long);
         @statistic[ntnHarqTxOccupancy](title="Uplink H-ARQ processes in use"; source="ntnHarqTxOccupancy"; record=mean,max);
         @signal[ntnHarqTxStall](type=unsigned long);

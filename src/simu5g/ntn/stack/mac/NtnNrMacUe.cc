@@ -12,13 +12,18 @@
 
 #include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
 
+#include <algorithm>
+
 #include <inet/common/ModuleAccess.h>
 
 #include "simu5g/ntn/common/NtnTimers.h"
 #include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
 #include "simu5g/ntn/stack/mac/buffer/harq/NtnHarqBufferRx.h"
 #include "simu5g/ntn/stack/mac/buffer/harq/NtnHarqBufferTx.h"
+#include "simu5g/stack/mac/buffer/LteMacBuffer.h"
+#include "simu5g/stack/mac/packet/LteMacPdu.h"
 #include "simu5g/stack/mac/packet/LteRac_m.h"
+#include "simu5g/stack/rlc/packet/LteRlcNewDataTag_m.h"
 #include "simu5g/stack/rrc/BearerManagement.h"
 
 namespace simu5g {
@@ -34,6 +39,8 @@ simsignal_t NtnNrMacUe::ntnHarqTxOccupancySignal_ = registerSignal("ntnHarqTxOcc
 simsignal_t NtnNrMacUe::ntnHarqTxStallSignal_ = registerSignal("ntnHarqTxStall");
 simsignal_t NtnNrMacUe::ntnRacPreambleSignal_ = registerSignal("ntnRacPreamble");
 simsignal_t NtnNrMacUe::ntnRacProblemSignal_ = registerSignal("ntnRacProblem");
+simsignal_t NtnNrMacUe::ntnBsrSentSignal_ = registerSignal("ntnBsrSent");
+simsignal_t NtnNrMacUe::ntnPaddingBsrSentSignal_ = registerSignal("ntnPaddingBsrSent");
 
 void NtnNrMacUe::initialize(int stage)
 {
@@ -49,6 +56,7 @@ void NtnNrMacUe::handleSelfMessage()
     // Not done at initialization, as the round-trip delay needs the positions of the nodes
     updateTimers();
     activateGrants();
+    checkBsrTimers();
     NrMacUe::handleSelfMessage();
     emitHarqOccupancy();
 }
@@ -86,7 +94,95 @@ void NtnNrMacUe::macPduMake(MacCid cid)
             if (getLogicalChannelConfig(connection.first).rlcMode != AM)
                 feedbackPreferred_ = true;
 
+    if (!isInSatelliteCell()) {
+        NrMacUe::macPduMake(cid);
+        return;
+    }
+
+    bool triggered = bsrTriggered_;
     NrMacUe::macPduMake(cid);
+    bsrRtxTimer_ = 0; // replaced by retxBsrExpiry_
+
+    bool reported = triggered && !bsrTriggered_;
+    if (!triggered && addPaddingBsr()) {
+        reported = true;
+        emit(ntnPaddingBsrSentSignal_, 1UL);
+    }
+
+    if (reported) {
+        emit(ntnBsrSentSignal_, 1UL);
+        regularBsrTriggered_ = false;
+        raRespTimer_ = 0; // a random access is not needed any more (TS 38.321, 5.4.4)
+        retxBsrExpiry_ = NOW + retxBsrTimer_;
+        periodicBsrExpiry_ = NOW + par("ntnPeriodicBsrTimer");
+    }
+}
+
+bool NtnNrMacUe::addPaddingBsr()
+{
+    int64_t sizes[NUM_LCGS];
+    computeUlBsrSizes(sizes);
+    int numGroupsWithData = std::count_if(sizes, sizes + NUM_LCGS, [](int64_t size) { return size > 0; });
+
+    // Short or Long BSR, with the MAC subheader (TS 38.321, 6.1.3.1)
+    int64_t bsrLength = numGroupsWithData <= 1 ? 2 : 3 + numGroupsWithData;
+
+    for (const auto& [carrierFrequency, pdus] : macPduList_) {
+        for (const auto& [destination, pdu] : pdus) {
+            const auto& [destId, cw] = destination;
+
+            // the PDU is now in an H-ARQ process, the one that is selected for transmission
+            LteHarqProcessTx *process = harqTxBuffers_.at(carrierFrequency).at(destId)->getSelectedProcess();
+            inet::Packet *pkt = process->getPdu(cw);
+            if ((int64_t)schedulingGrant_.at(carrierFrequency)->getGrantedCwBytes(cw) - pkt->getByteLength() < bsrLength)
+                continue;
+
+            auto macPdu = pkt->removeAtFront<LteMacPdu>();
+            auto bsr = new MacBsr();
+            fillBsr(bsr);
+            macPdu->pushCe(bsr);
+            pkt->insertAtFront(macPdu);
+            return true; // it reports the data of all carriers
+        }
+    }
+    return false;
+}
+
+void NtnNrMacUe::triggerRegularBsr()
+{
+    bsrTriggered_ = true;
+    regularBsrTriggered_ = true;
+}
+
+void NtnNrMacUe::checkBsrTimers()
+{
+    if (retxBsrExpiry_ > SIMTIME_ZERO && NOW >= retxBsrExpiry_) {
+        retxBsrExpiry_ = SIMTIME_ZERO;
+        if (hasBacklog())
+            triggerRegularBsr();
+    }
+    if (periodicBsrExpiry_ > SIMTIME_ZERO && NOW >= periodicBsrExpiry_) {
+        periodicBsrExpiry_ = SIMTIME_ZERO;
+        bsrTriggered_ = true; // it waits for a grant
+    }
+}
+
+bool NtnNrMacUe::bufferizePacket(cPacket *pktAux)
+{
+    if (!isInSatelliteCell() || check_and_cast<inet::Packet *>(pktAux)->findTag<LteRlcNewDataTag>() == nullptr)
+        return NrMacUe::bufferizePacket(pktAux);
+
+    // New data triggers a BSR if there was none of the same or of a higher priority (TS 38.321, 5.4.5).
+    // The model has no priorities within a logical channel group, and serves the groups in order
+    int64_t oldSizes[NUM_LCGS], newSizes[NUM_LCGS];
+    computeUlBsrSizes(oldSizes);
+    bool buffered = NrMacUe::bufferizePacket(pktAux);
+    computeUlBsrSizes(newSizes);
+
+    auto isPositive = [](int64_t size) { return size > 0; };
+    if (std::find_if(newSizes, newSizes + NUM_LCGS, isPositive) - newSizes < std::find_if(oldSizes, oldSizes + NUM_LCGS, isPositive) - oldSizes)
+        triggerRegularBsr();
+    return buffered;
 }
 
 UnitList NtnNrMacUe::reserveTxHarqUnits(LteHarqBufferTx *txBuf, Direction dir)
@@ -134,16 +230,16 @@ void NtnNrMacUe::updateTimers()
     if (responseWindowOffset < SIMTIME_ZERO)
         responseWindowOffset = roundTripDelay;
 
-    simtime_t retxBsrTimer = par("ntnRetxBsrTimer");
-    if (retxBsrTimer < SIMTIME_ZERO)
-        retxBsrTimer = roundUpToAllowedValue(NtnTimer::RETX_BSR, roundTripDelay);
+    retxBsrTimer_ = par("ntnRetxBsrTimer");
+    if (retxBsrTimer_ < SIMTIME_ZERO)
+        retxBsrTimer_ = roundUpToAllowedValue(NtnTimer::RETX_BSR, roundTripDelay);
 
     simtime_t racBackoffMax = par("ntnRacBackoffMax");
     if (racBackoffMax < SIMTIME_ZERO)
         racBackoffMax = roundDownToAllowedValue(NtnTimer::RAC_BACKOFF, 2 * roundTripDelay);
 
     raRespWinStart_ = durationToSlots(responseWindowOffset + par("ntnRaResponseWindow"), ttiPeriod_);
-    bsrRtxTimerStart_ = durationToSlots(retxBsrTimer, ttiPeriod_);
+    bsrRtxTimerStart_ = durationToSlots(retxBsrTimer_, ttiPeriod_);
     minRacBackoff_ = durationToSlots(par("ntnRacBackoffMin"), ttiPeriod_);
     maxRacBackoff_ = durationToSlots(racBackoffMax, ttiPeriod_);
 
@@ -160,6 +256,10 @@ void NtnNrMacUe::macHandleGrant(cPacket *pktAux)
 
     NrMacUe::macHandleGrant(pktAux);
     updateContentionResolution(std::max(activationTime, NOW));
+
+    // For new data only, but this grant may also be used for a retransmission: which one is known only when it is used
+    if (retxBsrExpiry_ > SIMTIME_ZERO)
+        retxBsrExpiry_ = NOW + retxBsrTimer_;
 
     if (activationTime == SIMTIME_ZERO)
         return; // valid at once
@@ -286,10 +386,16 @@ void NtnNrMacUe::checkRAC()
             return;
         EV_INFO << "NtnNrMacUe::checkRAC - the contention has not been resolved" << endl;
         contentionResolutionDeadline_ = SIMTIME_ZERO;
+        if (hasBacklog())
+            triggerRegularBsr(); // the BSR in Msg3 is lost
         handleFailedPreamble();
     }
-    else if (!hasBacklog())
+    else if (!regularBsrTriggered_)
         currentRacTry_ = 0; // the resources are not needed any more
+
+    // The random access takes the place of the scheduling request, which is for the Regular BSRs only (TS 38.321, 5.4.5)
+    if (!regularBsrTriggered_)
+        return;
 
     NrMacUe::checkRAC();
     if (raRespTimer_ > 0)
@@ -298,8 +404,8 @@ void NtnNrMacUe::checkRAC()
 
 void NtnNrMacUe::handleFailedPreamble()
 {
-    // the data may have left with another grant in the meantime
-    if (!hasBacklog() || ++currentRacTry_ < maxRacTryouts_)
+    // the BSR may have left with another grant in the meantime
+    if (!regularBsrTriggered_ || ++currentRacTry_ < maxRacTryouts_)
         return;
 
     // TS 38.321, 5.1.4 and TS 38.331, 5.3.10.3. The failure is handled later at this same time, and resets this module
@@ -308,8 +414,12 @@ void NtnNrMacUe::handleFailedPreamble()
     inet::getModuleFromPar<BearerManagement>(par("bearerManagementModule"), this)->scheduleRadioLinkFailure(cellId_, true);
 }
 
-void NtnNrMacUe::resetRandomAccess()
+void NtnNrMacUe::resetRandomAccessAndBsr()
 {
+    bsrTriggered_ = false;
+    regularBsrTriggered_ = false;
+    retxBsrExpiry_ = SIMTIME_ZERO;
+    periodicBsrExpiry_ = SIMTIME_ZERO;
     contentionResolutionDeadline_ = SIMTIME_ZERO;
     currentRacTry_ = 0;
     racBackoffTimer_ = 0;
@@ -321,7 +431,7 @@ void NtnNrMacUe::deleteQueues(MacNodeId nodeId)
     NrMacUe::deleteQueues(nodeId);
     heldGrants_.clear();
     if (isInSatelliteCell())
-        resetRandomAccess();
+        resetRandomAccessAndBsr();
 }
 
 void NtnNrMacUe::doHandover(MacNodeId targetEnb)
@@ -329,7 +439,7 @@ void NtnNrMacUe::doHandover(MacNodeId targetEnb)
     NrMacUe::doHandover(targetEnb);
     heldGrants_.clear();
     if (isInSatelliteCell())
-        resetRandomAccess();
+        resetRandomAccessAndBsr();
 }
 
 } // namespace simu5g
