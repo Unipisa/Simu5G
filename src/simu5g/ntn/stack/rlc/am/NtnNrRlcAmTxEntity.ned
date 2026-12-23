@@ -16,8 +16,8 @@ import simu5g.stack.rlc.am.NrRlcAmTxEntity;
 
 //
 // The transmitting side of ~NtnNrRlcAmEntity. In a satellite cell
-// ntnPollRetransmitTimer replaces t_PollRetransmit, which still applies in a
-// terrestrial cell.
+// ntnPollRetransmitTimer and ntnMaxRtxThreshold replace t_PollRetransmit and
+// maxRtxThreshold, which still apply in a terrestrial cell.
 //
 simple NtnNrRlcAmTxEntity extends NrRlcAmTxEntity
 {
@@ -33,4 +33,10 @@ simple NtnNrRlcAmTxEntity extends NrRlcAmTxEntity
         // With a timer shorter than the round trip no poll is answered in time, and RLC declares a
         // radio link failure on a link without errors. It is an error, unless this is false
         bool ntnCheckPollRetransmitTimer = default(true);
+
+        // TS 38.331, maxRetxThreshold: 1, 2, 3, 4, 6, 8, 16 or 32. In a GEO cell several status reports
+        // are on their way at the same time. They name the same lost SDU, and each counts as a
+        // retransmission, so a small limit is reached before the first retransmission arrives
+        int ntnMaxRtxThreshold = default(32);
+        maxRtxThreshold @mutable;    // Set to ntnMaxRtxThreshold in a satellite cell
 }

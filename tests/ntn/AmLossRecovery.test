@@ -1,0 +1,143 @@
+%description:
+RLC AM in a GEO cell with several UEs that do not move, with the default parameters. The traffic is light and stops
+long before the end, so that RLC has the time to recover what the channel loses.
+
+Checked:
+- there are no radio link failures, though the channel loses some PDUs;
+- no packet is lost, and there are no duplicates.
+
+It fails with the maxRtxThreshold of the terrestrial cells: several status reports that name the same SDU are on their way
+at the same time, and each counts as a retransmission.
+
+%includes:
+#include <cstring>
+#include <map>
+#include <inet/common/ModuleAccess.h>
+#include "simu5g/ntn/stack/rlc/am/NtnNrRlcAmTxEntity.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+static int numFailures[2];    // of the gNodeB, of the UEs
+
+class ProbeAmTx : public NtnNrRlcAmTxEntity
+{
+  protected:
+    void declareRadioLinkFailure() override
+    {
+        if (!radioLinkFailureDetected_) {
+            bool isUe = !strcmp(inet::getContainingNode(this)->getName(), "ue");
+            numFailures[isUe]++;
+            std::cout << "t=" << simTime() << " radio link failure in " << getFullPath() << std::endl;
+        }
+        NtnNrRlcAmTxEntity::declareRadioLinkFailure();
+    }
+};
+Define_Module(ProbeAmTx);
+
+%file: harness.ned
+import simu5g.ntn.stack.rlc.am.NtnNrRlcAmTxEntity;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+simple ProbeAmTx extends NtnNrRlcAmTxEntity
+{
+    @class(ProbeAmTx);
+}
+
+network Harness extends NtnGeo
+{
+    submodules:
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[Config AmLossRecovery]
+extends = GeoSatMultiUe
+network = Harness
+sim-time-limit = 60s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.numUe = 6
+*.bearerConfigurator.onDemandDrbs = [{coreNetwork: "5gc", isDefault: true, suppressSdapHeader: true, lcg: 0, rlcMode: "AM"}]
+**.*lc-am-*.tx.typename = "ProbeAmTx"
+**.app[*].samplingTime = 40ms # light, so that no queue builds up
+**.app[*].finishTime = 12s # the rest of the time is to recover what was lost
+
+# one receiver for the uplink of each UE, then one sender for the downlink of each
+*.server.numApps = 12
+*.server.app[0..5].typename = "CbrReceiver"
+*.server.app[0..5].localPort = 10001 + index
+*.server.app[6..11].typename = "CbrSender"
+*.server.app[6..11].destAddress = "ue[" + string(index - 6) + "]"
+*.ue[*].app[1].destPort = 10001 + parentIndex()
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c AmLossRecovery
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+const int numUes = 6;
+cModule *network = getSimulation()->getSystemModule();
+
+struct Sent : public cListener {
+    int packets = 0;
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { packets++; }
+    void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { packets++; }
+};
+struct Received : public cListener {
+    std::map<long, int> copies;
+    void receiveSignal(cComponent *, simsignal_t, intval_t id, cObject *) override { copies[id]++; }
+};
+struct Delay : public cListener {
+    simtime_t longest, sum;
+    int count = 0;
+    void receiveSignal(cComponent *, simsignal_t, const SimTime& t, cObject *) override { longest = std::max(longest, t); sum += t; count++; }
+};
+Sent sent[2][numUes];
+Received received[2][numUes];
+Delay delay[2];
+for (int i = 0; i < numUes; i++) {
+    cModule *ue = network->getSubmodule("ue", i), *server = network->getSubmodule("server");
+    server->getSubmodule("app", numUes + i)->subscribe("cbrGeneratedBytes", &sent[0][i]);
+    ue->getSubmodule("app", 0)->subscribe("cbrRcvdPkt", &received[0][i]);
+    ue->getSubmodule("app", 0)->subscribe("cbrFrameDelay", &delay[0]);
+    ue->getSubmodule("app", 1)->subscribe("cbrGeneratedBytes", &sent[1][i]);
+    server->getSubmodule("app", i)->subscribe("cbrRcvdPkt", &received[1][i]);
+    server->getSubmodule("app", i)->subscribe("cbrFrameDelay", &delay[1]);
+}
+
+wait(59);
+
+for (int direction = 0; direction < 2; direction++) {
+    std::string name = direction == 0 ? "downlink" : "uplink";
+    std::cout << name << ": mean delay " << (delay[direction].count ? delay[direction].sum.dbl() / delay[direction].count : 0) << " s, longest " << delay[direction].longest << " s" << std::endl;
+    c.near(name + ": radio link failures", numFailures[direction], 0, 0);
+    // much more than the travel time (0.25 s) is a retransmission of RLC
+    expect(name + ": there are losses to recover", delay[direction].longest > 0.7);
+    for (int i = 0; i < numUes; i++) {
+        std::string flow = name + " of UE " + std::to_string(i);
+        int duplicates = 0;
+        for (auto& [id, copies] : received[direction][i].copies)
+            duplicates += copies - 1;
+        expect(flow + " has traffic", sent[direction][i].packets > 250);
+        c.near(flow + ": packets received", received[direction][i].copies.size(), sent[direction][i].packets, 0);
+        c.near(flow + ": duplicates", duplicates, 0, 0);
+    }
+}
+c.summary();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

@@ -86,7 +86,7 @@ network Harness extends NtnGeo
 [Config HandoverAm]
 extends = GeoSatMultiUe
 network = Harness
-sim-time-limit = 30s
+sim-time-limit = 60s
 cmdenv-express-mode = false
 cmdenv-log-prefix = ""
 **.cmdenv-log-level = off
@@ -100,7 +100,6 @@ cmdenv-log-prefix = ""
 **.enableHandover = true
 *.bearerConfigurator.onDemandDrbs = [{coreNetwork: "5gc", isDefault: true, suppressSdapHeader: true, lcg: 0, rlcMode: "AM"}]
 *.*.cellularNic.rrc.bearerManagement.t311 = 1s
-**.maxRtxThreshold = 32 # with the default, 4, GEO cells have radio link failures without handovers too
 **.app[*].samplingTime = 40ms # light, so that no queue builds up
 **.app[*].finishTime = 12s # the rest of the time is to recover what was lost
 
@@ -189,7 +188,7 @@ for (int i = 0; i < numCases; i++) {
     server->getSubmodule("app", i)->subscribe("cbrRcvdPkt", &received[1][i]);
 }
 
-wait(29);
+wait(59);
 
 for (int i = 0; i < numCases; i++) {
     const Case& test = cases[i];

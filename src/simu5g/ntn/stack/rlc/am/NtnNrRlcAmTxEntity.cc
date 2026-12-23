@@ -22,13 +22,14 @@ Define_Module(NtnNrRlcAmTxEntity);
 
 void NtnNrRlcAmTxEntity::initialize(int stage)
 {
-    NrRlcAmTxEntity::initialize(stage);
-    if (stage == inet::INITSTAGE_LOCAL) {
-        // the entity is created with the bearer, when the nodes have their positions
-        simtime_t roundTripDelay = getCellRoundTripDelayOfBearer(this);
-        if (roundTripDelay == SIMTIME_ZERO)
-            return;
+    // the entity is created with the bearer, when the nodes have their positions
+    simtime_t roundTripDelay = stage == inet::INITSTAGE_LOCAL ? getCellRoundTripDelayOfBearer(this) : SIMTIME_ZERO;
+    if (roundTripDelay != SIMTIME_ZERO)
+        par("maxRtxThreshold") = par("ntnMaxRtxThreshold").intValue();    // read by the base class
 
+    NrRlcAmTxEntity::initialize(stage);
+
+    if (roundTripDelay != SIMTIME_ZERO) {
         tPollRetransmit_ = computePollRetransmitTimer(roundTripDelay);
         if (par("ntnCheckPollRetransmitTimer") && tPollRetransmit_ <= roundTripDelay)
             throw cRuntimeError("The poll retransmission timer of %g ms does not cover the round-trip delay of the cell, %g ms",

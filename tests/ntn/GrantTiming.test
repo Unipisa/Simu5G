@@ -10,7 +10,7 @@ Checked:
 - the UE uses a grant exactly when it is valid, and gets it one slot after it was sent at the earliest;
 - a NACK of the gNodeB comes with one grant at most;
 - the grant that responds to a preamble has CQI 1 and room for a report, the others follow the channel;
-- the timers of the random access, of the BSR and of RLC, in both cells;
+- the timers of the random access, of the BSR and of RLC, and the maximum of retransmissions of RLC, in both cells;
 - two grants for the same slot, a grant that is late, a poll timer shorter than the round trip;
 - the UE forgets the grants it holds when it leaves the cell.
 
@@ -164,8 +164,11 @@ class ProbeMacUe : public NtnNrMacUe
 };
 Define_Module(ProbeMacUe);
 
-// Access to the timers of the RLC entities
-struct AmTx : public NtnNrRlcAmTxEntity { static simtime_t poll(NtnNrRlcAmTxEntity *e) { return e->*(&AmTx::tPollRetransmit_); } };
+// Access to the parameters of the RLC entities
+struct AmTx : public NtnNrRlcAmTxEntity {
+    static simtime_t poll(NtnNrRlcAmTxEntity *e) { return e->*(&AmTx::tPollRetransmit_); }
+    static int maxRtx(NtnNrRlcAmTxEntity *e) { return e->*(&AmTx::maxRtxThreshold_); }
+};
 struct AmRx : public NtnNrRlcAmRxEntity {
     static simtime_t reassembly(NtnNrRlcAmRxEntity *e) { return e->*(&AmRx::tReassembly_); }
     static simtime_t prohibit(NtnNrRlcAmRxEntity *e) { return e->*(&AmRx::tStatusProhibit_); }
@@ -347,7 +350,7 @@ expect("terrestrial: grants valid at once", terrestrialUe->grants > 100 && terre
 
 // Timers of RLC
 for (const char *node : { "gnb", "ue[0]", "terrestrialUe" }) {
-    double expected = node[0] == 't' ? 80 : 2200;
+    double expected = !strcmp(node, "gnb") ? 2200 : 80;    // the downlink has no H-ARQ feedback
     auto entities = findModules<NtnNrRlcUmRxEntity>(network->getModuleByPath(node));
     expect(std::string(node) + ": UM bearer", !entities.empty());
     for (auto entity : entities)
@@ -362,17 +365,18 @@ auto createAm = [&] (const char *node, const char *mac, const char *name) {
     entity->callInitialize();
     return entity;
 };
-auto checkAm = [&] (const char *node, const char *mac, double poll, double reassembly, double prohibit) {
+auto checkAm = [&] (const char *node, const char *mac, double poll, double reassembly, double prohibit, int maxRtx) {
     cModule *entity = createAm(node, mac, "testAm");
     c.near(std::string(node) + ": poll", ms(AmTx::poll(check_and_cast<NtnNrRlcAmTxEntity *>(entity->getSubmodule("tx")))), poll, 1e-9);
+    c.near(std::string(node) + ": maximum of retransmissions", AmTx::maxRtx(check_and_cast<NtnNrRlcAmTxEntity *>(entity->getSubmodule("tx"))), maxRtx, 0);
     auto rx = check_and_cast<NtnNrRlcAmRxEntity *>(entity->getSubmodule("rx"));
     c.near(std::string(node) + ": AM reassembly", ms(AmRx::reassembly(rx)), reassembly, 1e-9);
     c.near(std::string(node) + ": status prohibit", ms(AmRx::prohibit(rx)), prohibit, 1e-9);
     entity->deleteModule();
 };
-checkAm("gnb", "mac", 800, 2200, 250);
-checkAm("ue[0]", "nrMac", 800, 2200, 250);
-checkAm("terrestrialUe", "nrMac", 80, 80, 100);
+checkAm("gnb", "mac", 800, 2200, 250, 32);
+checkAm("ue[0]", "nrMac", 800, 80, 250, 32);    // the downlink has no H-ARQ feedback
+checkAm("terrestrialUe", "nrMac", 80, 80, 100, 4);
 thrown = false;
 try { createAm("gnb", "mac", "shortPoll"); } catch (cRuntimeError& e) { thrown = strstr(e.what(), "round-trip") != nullptr; std::cout << "error: " << e.what() << std::endl; }
 expect("poll timer shorter than the round trip", thrown);

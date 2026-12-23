@@ -47,7 +47,9 @@ simtime_t getCellRoundTripDelayOfBearer(cComponent *rlcEntity);
 /**
  * The reassembly timer of an RLC entity in a satellite cell: that of the ntnReassemblyTimer
  * parameter or, if negative, one round trip for each transmission that H-ARQ may do
- * (TR 38.821, 7.2.2.1).
+ * (TR 38.821, 7.2.2.1). If no H-ARQ process has feedback for the data that the entity
+ * receives, there are no retransmissions to wait for, and it is the t_Reassembly of the
+ * terrestrial cells.
  */
 simtime_t computeNtnReassemblyTimer(cComponent *rlcEntity, simtime_t roundTripDelay);
 

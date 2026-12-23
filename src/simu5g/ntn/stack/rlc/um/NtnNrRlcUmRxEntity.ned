@@ -26,6 +26,7 @@ simple NtnNrRlcUmRxEntity extends NrRlcUmRxEntity
         string ntnBinderModule = default("ntnBinder");
 
         // If negative, the shortest allowed that covers a round trip of the cell for each
-        // transmission of H-ARQ (TR 38.821, 7.2.2.1): 2200 ms for GEO
+        // transmission of H-ARQ (TR 38.821, 7.2.2.1): 2200 ms for GEO. If no H-ARQ process has
+        // feedback for the data received, as in the downlink by default, it is t_Reassembly
         double ntnReassemblyTimer @unit(s) = default(-1s);
 }

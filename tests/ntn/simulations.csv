@@ -4,11 +4,11 @@
 # does depends on the C++ library.
 # workingdir,                            args,                                                 simtimelimit, fingerprint, expected result, tags
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSat -r 0,                          5s,        a114-a018/tplx;fe6a-7434/tilx;f1cc-b1c9/~tNl, PASS, radio
-/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatAm -r 0,                        5s,        36e7-0879/tplx;ff8e-358b/tilx;daf8-a7a1/~tNl, PASS, radio
+/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatAm -r 0,                        5s,        ba88-be39/tplx;cec9-7ee8/tilx;8643-d462/~tNl, PASS, radio
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatAmTerrestrialTimers -r 0,      10s,        4798-cb5f/tplx;da43-cba9/tilx;ded1-b339/~tNl, PASS, radio
-/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatMultiUe -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        b309-92aa/tplx;e7b6-666e/tilx;847a-91c7/~tNl, PASS, radio
-/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatMultiUeLoad -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        c4fc-30d2/tplx;b5f7-6ddb/tilx;93fa-6563/~tNl, PASS, radio
-/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatSpreadUe -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        5614-6e99/tplx;07fc-74ec/tilx;5438-0603/~tNl, PASS, radio
+/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatMultiUe -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        ad6a-9982/tplx;8eeb-56bb/tilx;847a-91c7/~tNl, PASS, radio
+/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatMultiUeLoad -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        00d2-ebbc/tplx;016b-34dd/tilx;93fa-6563/~tNl, PASS, radio
+/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatSpreadUe -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        86a2-25cc/tplx;3259-a7f2/tilx;5438-0603/~tNl, PASS, radio
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c LeoSat -r 0,                          5s,        29ff-db8b/tplx;95bd-7563/tilx;71f9-7249/~tNl, PASS, radio
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c LeoSat -r 0 '--*.satelliteInserter.wall_clock_sim_start_time_utc="2022-02-22-13-52-54"',   5s,        dad3-468b/tplx;28c9-3de8/tilx;aca8-e0d0/~tNl, PASS, radio
 # The map must not change the simulation: without it, or with it drawn, tplx and ~tNl are those of GeoSat and of LeoSat above

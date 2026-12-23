@@ -18,7 +18,9 @@
 
 #include <inet/common/ModuleAccess.h>
 
+#include "simu5g/common/binder/Binder.h"
 #include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
 #include "simu5g/stack/mac/LteMacBase.h"
 
 namespace simu5g {
@@ -125,6 +127,15 @@ simtime_t computeNtnReassemblyTimer(cComponent *rlcEntity, simtime_t roundTripDe
 
     auto *module = check_and_cast<cModule *>(rlcEntity);
     auto *mac = inet::getModuleFromPar<LteMacBase>(module->par("macModule"), module);
+
+    // The gNB receives uplink data, the UE downlink data
+    Direction direction = mac->getNodeType() == NODEB ? UL : DL;
+    auto *binder = inet::getModuleFromPar<Binder>(mac->par("binderModule"), mac);
+    auto *gnbMac = check_and_cast<NtnNrMacGnb *>(binder->getMacByNodeId(mac->getMacCellId()));
+    const std::vector<bool>& feedback = gnbMac->getHarqFeedback(direction);
+    if (std::find(feedback.begin(), feedback.end(), true) == feedback.end())
+        return rlcEntity->par("t_Reassembly");    // H-ARQ sends everything once
+
     int transmissions = mac->par("maxHarqRtx").intValue() + 1;
     return roundUpToAllowedValue(NtnTimer::REASSEMBLY, roundTripDelay * transmissions);
 }
