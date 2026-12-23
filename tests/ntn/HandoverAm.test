@@ -1,0 +1,228 @@
+%description:
+Handover with RLC AM: between GEO cells, from a GEO to a terrestrial cell, from a terrestrial to a GEO cell, and a UE that
+stays in a GEO cell. The network is that of HandoverTargetChoice.test. The traffic stops long before the end, so that RLC
+has the time to recover what the channel loses.
+
+Checked:
+- the UE that stays loses nothing;
+- nothing that is sent after the beginning of a handover is lost, and there are no duplicates.
+
+What was sent before the handover and not yet delivered is lost, as in terrestrial cells, though more of it is on its way
+in a GEO cell: the handover deletes the RLC and PDCP entities with their buffers, while in 3GPP PDCP sends that data again
+in the new cell (TS 38.323, 5.1.2). The test prints how much that is.
+
+%includes:
+#include <map>
+#include <vector>
+#include "simu5g/common/binder/Binder.h"
+#include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/phy/NtnPhyUe.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+struct Case { const char *what; int servingCell; int targetCell; };
+static const Case cases[] = {
+    { "GEO to GEO", 1, 3 },
+    { "GEO to terrestrial", 2, 4 },
+    { "terrestrial to GEO", 4, 3 },
+    { "no handover", 1, 1 },
+};
+static const int numCases = 4;
+
+class ProbePhyUe : public NtnPhyUe
+{
+  protected:
+    double computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *info) override
+    {
+        NtnPhyUe::computeReceivedBeaconPacketRssi(frame, info);
+        const Case& test = cases[inet::getContainingNode(this)->getIndex()];
+        int cell = num(info->getSourceId());
+        // the handovers are at about 5 s, when there is traffic in both directions
+        return cell == test.servingCell ? 5 : cell == test.targetCell && simTime() > 4.5 ? 12 : -50;
+    }
+};
+Define_Module(ProbePhyUe);
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.nodes.gNodeB;
+import simu5g.ntn.nodes.GeoSatellite;
+import simu5g.ntn.nodes.NtnGNodeB;
+import simu5g.ntn.nodes.NtnGateway;
+import simu5g.ntn.phy.NtnPhyUe;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+simple ProbePhyUe extends NtnPhyUe
+{
+    @class(ProbePhyUe);
+}
+
+network Harness extends NtnGeo
+{
+    submodules:
+        gnb2: NtnGNodeB;
+        ntnGateway2: NtnGateway;
+        satellite2: GeoSatellite;
+        gnb3: NtnGNodeB;
+        ntnGateway3: NtnGateway;
+        satellite3: GeoSatellite;
+        gnb4: gNodeB;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> gnb2.ppp;
+        iUpf.pppg++ <--> Eth10G <--> gnb3.ppp;
+        iUpf.pppg++ <--> Eth10G <--> gnb4.ppp;
+        gnb2.ntn <--> ntnGateway2.gnbLink;
+        gnb3.ntn <--> ntnGateway3.gnbLink;
+        gnb.x2++ <--> Eth10G <--> gnb2.x2++;
+        gnb.x2++ <--> Eth10G <--> gnb3.x2++;
+        gnb2.x2++ <--> Eth10G <--> gnb4.x2++;
+        gnb3.x2++ <--> Eth10G <--> gnb4.x2++;
+}
+
+%inifile: omnetpp.ini
+[Config HandoverAm]
+extends = GeoSatMultiUe
+network = Harness
+sim-time-limit = 30s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.numUe = 4
+*.ue[*].cellularNic.nrPhy.typename = "ProbePhyUe"
+*.ue[1].nrServingNodeId = 2
+*.ue[2].nrServingNodeId = 4
+**.enableHandover = true
+*.bearerConfigurator.onDemandDrbs = [{coreNetwork: "5gc", isDefault: true, suppressSdapHeader: true, lcg: 0, rlcMode: "AM"}]
+*.*.cellularNic.rrc.bearerManagement.t311 = 1s
+**.maxRtxThreshold = 32 # with the default, 4, GEO cells have radio link failures without handovers too
+**.app[*].samplingTime = 40ms # light, so that no queue builds up
+**.app[*].finishTime = 12s # the rest of the time is to recover what was lost
+
+*.gnb.macNodeId = 1
+*.gnb2.macNodeId = 2
+*.gnb3.macNodeId = 3
+*.gnb4.macNodeId = 4
+*.ntnGateway.macNodeId = 30720
+*.ntnGateway2.macNodeId = 30721
+*.ntnGateway3.macNodeId = 30722
+*.satellite.macNodeId = 31744
+*.satellite2.macNodeId = 31745
+*.satellite3.macNodeId = 31746
+*.gnb2.ntnGatewayId = 30721
+*.gnb2.satelliteId = 31745
+*.gnb3.ntnGatewayId = 30722
+*.gnb3.satelliteId = 31746
+
+# the farther the satellite from the longitude of the cells, the later its beacons
+*.satellite.mobility.initialLongitude = 10deg
+*.satellite2.mobility.initialLongitude = 25deg
+*.satellite3.mobility.initialLongitude = 40deg
+*.satellite*.mobility.initialLatitude = 0deg
+*.satellite*.mobility.initialAltitude = 35786km
+*.gnb4.mobility.initialX = 450m
+*.gnb4.mobility.initialY = 600m
+
+*.gnb*.numX2Apps = 2
+*.gnb*.x2App[*].server.localPort = 5000 + ancestorIndex(1)
+*.gnb.x2App[0].client.connectAddress = "gnb2%x2ppp0"
+*.gnb.x2App[1].client.connectAddress = "gnb3%x2ppp0"
+*.gnb2.x2App[0].client.connectAddress = "gnb%x2ppp0"
+*.gnb2.x2App[1].client.connectAddress = "gnb4%x2ppp0"
+*.gnb3.x2App[0].client.connectAddress = "gnb%x2ppp1"
+*.gnb3.x2App[1].client.connectAddress = "gnb4%x2ppp1"
+*.gnb4.x2App[0].client.connectAddress = "gnb2%x2ppp1"
+*.gnb4.x2App[1].client.connectAddress = "gnb3%x2ppp1"
+**.sctp.nagleEnabled = false
+**.sctp.enableHeartbeats = false
+
+# one receiver for the uplink of each UE, then one sender for the downlink of each
+*.server.numApps = 8
+*.server.app[0..3].typename = "CbrReceiver"
+*.server.app[0..3].localPort = 10001 + index
+*.server.app[4..7].typename = "CbrSender"
+*.server.app[4..7].destAddress = "ue[" + string(index - 4) + "]"
+*.ue[*].app[1].destPort = 10001 + parentIndex()
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c HandoverAm
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+
+struct CellListener : public cListener {
+    std::vector<simtime_t> changes;
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { changes.push_back(simTime()); }
+};
+struct Sent : public cListener {
+    std::map<long, simtime_t> times;
+    void add() { long id = times.size(); times[id] = simTime(); }    // the sender numbers its packets from zero
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { add(); }
+    void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { add(); }
+};
+struct Received : public cListener {
+    std::map<long, int> copies;
+    void receiveSignal(cComponent *, simsignal_t, intval_t id, cObject *) override { copies[id]++; }
+};
+CellListener cells[numCases];
+Sent sent[2][numCases];
+Received received[2][numCases];
+for (int i = 0; i < numCases; i++) {
+    cModule *ue = network->getSubmodule("ue", i), *server = network->getSubmodule("server");
+    ue->getModuleByPath(".cellularNic.rrc.nrConnectionControl")->subscribe("servingCell", &cells[i]);
+    server->getSubmodule("app", numCases + i)->subscribe("cbrGeneratedBytes", &sent[0][i]);
+    ue->getSubmodule("app", 0)->subscribe("cbrRcvdPkt", &received[0][i]);
+    ue->getSubmodule("app", 1)->subscribe("cbrGeneratedBytes", &sent[1][i]);
+    server->getSubmodule("app", i)->subscribe("cbrRcvdPkt", &received[1][i]);
+}
+
+wait(29);
+
+for (int i = 0; i < numCases; i++) {
+    const Case& test = cases[i];
+    std::string what = std::string(test.what) + ": ";
+    MacNodeId ueId = MacNodeId(2049 + i);
+    bool moves = test.targetCell != test.servingCell;
+    c.near(what + "cell", num(binder->getServingNode(ueId)), test.targetCell, 0);
+    c.near(what + "changes of cell", cells[i].changes.size(), moves, 0);
+    // a handover takes 50 ms and the round trip of the new cell, which is zero for the terrestrial one
+    simtime_t start = !moves || cells[i].changes.empty() ? SIMTIME_ZERO : cells[i].changes[0] - 0.05 - ntnBinder->getRoundTripDelay(MacNodeId(test.targetCell), ueId);
+
+    for (int direction = 0; direction < 2; direction++) {
+        std::string flow = what + (direction == 0 ? "downlink" : "uplink");
+        Received& rx = received[direction][i];
+        int lostBefore = 0, lostAfter = 0, duplicates = 0;
+        for (auto& [id, time] : sent[direction][i].times) {
+            int copies = rx.copies[id];
+            if (copies == 0)
+                (time < start ? lostBefore : lostAfter)++;
+            else
+                duplicates += copies - 1;
+        }
+        std::cout << flow << ": sent " << sent[direction][i].times.size() << " packets, lost " << lostBefore
+                  << " of those sent before the handover and " << lostAfter << " of the others" << std::endl;
+        expect(flow + " has traffic", sent[direction][i].times.size() > 250);
+        c.near(flow + " lost, sent after the beginning of the handover", lostAfter, 0, 0);
+        c.near(flow + " duplicates", duplicates, 0, 0);
+    }
+}
+c.summary();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:
