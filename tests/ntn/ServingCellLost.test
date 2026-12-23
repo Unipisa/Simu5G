@@ -1,0 +1,237 @@
+%description:
+UEs that lose their serving cell, a LEO one, in two ways: the satellite sets, so that its beacons stop, or its beacons
+get too weak. There are another LEO cell, 2, and a GEO cell, 3. The UEs measure SINRs that are fixed by the test, and none
+is better than that of the serving cell by the hysteresis before it is lost.
+
+Checked:
+- a UE that receives another cell hands over to it, 2.5 s after the last beacon if they stop, and after the 40 ms of the
+  collection if they get weak. That there is no beacon of the other cell in the meantime does not matter;
+- it goes to the best one, if it receives two;
+- if there is none the UE detaches, and it attaches to the first cell that it receives later;
+- the traffic goes on in the new cell.
+
+%includes:
+#include <map>
+#include <vector>
+#include "simu5g/common/binder/Binder.h"
+#include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/phy/NtnPhyUe.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+struct Case { const char *what; bool weakBeacons; double sinr[3]; std::vector<int> cells; };
+static const Case cases[] = {
+    { "satellite sets, one other cell", false, { 12, 10, -50 }, { 2 } },
+    { "satellite sets, two other cells", false, { 12, 8, 10 }, { 3 } },
+    { "satellite sets, no other cell until later", false, { 12, -50, -50 }, { 0, 2 } },
+    { "weak beacons, one other cell", true, { 12, 10, -50 }, { 2 } },
+    { "weak beacons, no other cell until later", true, { 12, -50, -50 }, { 0, 2 } },
+};
+static const int numCases = 5;
+
+class ProbePhyUe : public NtnPhyUe
+{
+  public:
+    simtime_t lastGoodBeacon = -1, firstWeakBeacon = -1;    // of the first cell
+
+  protected:
+    double computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *info) override
+    {
+        const Case& test = cases[inet::getContainingNode(this)->getIndex()];
+        NtnPhyUe::computeReceivedBeaconPacketRssi(frame, info);
+        int cell = num(info->getSourceId());
+        if (cell == 1 && test.weakBeacons && simTime() > 5) {
+            if (firstWeakBeacon < SIMTIME_ZERO)
+                firstWeakBeacon = simTime();
+            return -30;
+        }
+        if (cell == 1)
+            lastGoodBeacon = simTime();
+        if (cell == 2 && test.cells[0] == 0 && simTime() > 14)
+            return 10;
+        return test.sinr[cell - 1];
+    }
+};
+Define_Module(ProbePhyUe);
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.ntn.nodes.GeoSatellite;
+import simu5g.ntn.nodes.Leo600Satellite;
+import simu5g.ntn.nodes.NtnGNodeB;
+import simu5g.ntn.nodes.NtnGateway;
+import simu5g.ntn.phy.NtnPhyUe;
+import simu5g.simulations.nr.ntn_smoke.NtnBase;
+
+simple ProbePhyUe extends NtnPhyUe
+{
+    @class(ProbePhyUe);
+}
+
+network Harness extends NtnBase
+{
+    submodules:
+        leo1: Leo600Satellite;
+        gnb2: NtnGNodeB;
+        ntnGateway2: NtnGateway;
+        leo2: Leo600Satellite;
+        gnb3: NtnGNodeB;
+        ntnGateway3: NtnGateway;
+        geo: GeoSatellite;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> gnb2.ppp;
+        iUpf.pppg++ <--> Eth10G <--> gnb3.ppp;
+        gnb2.ntn <--> ntnGateway2.gnbLink;
+        gnb3.ntn <--> ntnGateway3.gnbLink;
+        gnb.x2++ <--> Eth10G <--> gnb2.x2++;
+        gnb.x2++ <--> Eth10G <--> gnb3.x2++;
+        gnb2.x2++ <--> Eth10G <--> gnb3.x2++;
+}
+
+%inifile: omnetpp.ini
+[Config ServingCellLost]
+extends = GeoSatMultiUe
+network = Harness
+sim-time-limit = 25s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.numUe = 5
+*.ue[*].cellularNic.nrPhy.typename = "ProbePhyUe"
+**.enableHandover = true
+
+*.gnb.macNodeId = 1
+*.gnb2.macNodeId = 2
+*.gnb3.macNodeId = 3
+*.ntnGateway.macNodeId = 30720
+*.ntnGateway2.macNodeId = 30721
+*.ntnGateway3.macNodeId = 30722
+*.leo1.macNodeId = 31744
+*.leo2.macNodeId = 31745
+*.geo.macNodeId = 31746
+*.gnb2.ntnGatewayId = 30721
+*.gnb2.satelliteId = 31745
+*.gnb3.ntnGatewayId = 30722
+*.gnb3.satelliteId = 31746
+
+# the orbit of space_Veins-1.txt, whose satellite is in coverage from 13:52:56 to 13:58:12: with
+# different start times, one satellite is that much behind the other
+*.leo*.mobility.satelliteName = "leo"
+*.leo*.mobility.tleLine1 = "1 51472U 22010S   22053.00000000  .00000000  00000+0  00000-0 0  9995"
+*.leo*.mobility.tleLine2 = "2 51472  70.0000 000.0000 0000000  00.0000 000.0000 15.73209361  2401"
+*.leo1.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-58-00"
+*.leo2.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-54-00"
+*.geo.mobility.initialLatitude = 0deg
+*.geo.mobility.initialLongitude = 25deg
+*.geo.mobility.initialAltitude = 35786km
+
+*.gnb*.numX2Apps = 2
+*.gnb*.x2App[*].server.localPort = 5000 + ancestorIndex(1)
+*.gnb.x2App[0].client.connectAddress = "gnb2%x2ppp0"
+*.gnb.x2App[1].client.connectAddress = "gnb3%x2ppp0"
+*.gnb2.x2App[0].client.connectAddress = "gnb%x2ppp0"
+*.gnb2.x2App[1].client.connectAddress = "gnb3%x2ppp1"
+*.gnb3.x2App[0].client.connectAddress = "gnb%x2ppp1"
+*.gnb3.x2App[1].client.connectAddress = "gnb2%x2ppp1"
+**.sctp.nagleEnabled = false
+**.sctp.enableHeartbeats = false
+
+# one receiver for the uplink of each UE, then one sender for the downlink of each
+*.server.numApps = 10
+*.server.app[0..4].typename = "CbrReceiver"
+*.server.app[0..4].localPort = 10001 + index
+*.server.app[5..9].typename = "CbrSender"
+*.server.app[5..9].destAddress = "ue[" + string(index - 5) + "]"
+*.ue[*].app[1].destPort = 10001 + parentIndex()
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c ServingCellLost
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+
+struct CellListener : public cListener {
+    std::vector<int> cells;
+    std::vector<simtime_t> times;
+    std::vector<double> roundTrips;     // of the new cell, at the time of the change; zero without a cell
+    NtnBinder *ntnBinder;
+    MacNodeId ueId;
+    void receiveSignal(cComponent *, simsignal_t, intval_t cell, cObject *) override
+    {
+        cells.push_back(cell);
+        times.push_back(simTime());
+        roundTrips.push_back(cell == 0 ? 0 : ntnBinder->getRoundTripDelay(MacNodeId(cell), ueId).dbl());
+    }
+};
+struct Counter : public cListener {
+    int count = 0;
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { count++; }
+    void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { count++; }
+};
+CellListener cells[numCases];
+Counter downlink[numCases], uplink[numCases];
+for (int i = 0; i < numCases; i++) {
+    cModule *ue = network->getSubmodule("ue", i);
+    cells[i].ntnBinder = ntnBinder;
+    cells[i].ueId = MacNodeId(2049 + i);
+    ue->getModuleByPath(".cellularNic.rrc.nrConnectionControl")->subscribe("servingCell", &cells[i]);
+    ue->getModuleByPath(".app[0]")->subscribe("cbrReceivedBytes", &downlink[i]);
+    network->getSubmodule("server")->getSubmodule("app", i)->subscribe("cbrReceivedBytes", &uplink[i]);
+}
+
+wait(20);
+expect("the first satellite has set", ntnBinder->getRoundTripDelay(MacNodeId(1), MacNodeId(2049)) > ntnBinder->getCellRoundTripDelay(MacNodeId(1)));
+int downlinkBefore[numCases], uplinkBefore[numCases];
+for (int i = 0; i < numCases; i++) {
+    downlinkBefore[i] = downlink[i].count;
+    uplinkBefore[i] = uplink[i].count;
+}
+wait(3);
+
+for (int i = 0; i < numCases; i++) {
+    const Case& test = cases[i];
+    std::string what = std::string(test.what) + ": ";
+    MacNodeId ueId = MacNodeId(2049 + i);
+    auto *phy = check_and_cast<ProbePhyUe *>(network->getModuleByPath(("ue[" + std::to_string(i) + "].cellularNic.nrPhy").c_str()));
+
+    std::cout << what << "last good beacon at " << phy->lastGoodBeacon << ", cells";
+    for (size_t k = 0; k < cells[i].cells.size(); k++)
+        std::cout << " " << cells[i].cells[k] << " at " << cells[i].times[k];
+    std::cout << std::endl;
+
+    expect(what + "cells", cells[i].cells == test.cells);
+    c.near(what + "serving cell", num(binder->getServingNode(ueId)), test.cells.back(), 0);
+    if (!cells[i].cells.empty()) {
+        // 25 ms to detach, or 50 ms and a round trip to hand over
+        double lost = test.weakBeacons ? phy->firstWeakBeacon.dbl() + 0.04 : phy->lastGoodBeacon.dbl() + 2.5;
+        double latency = test.cells[0] == 0 ? 0.025 : 0.05 + cells[i].roundTrips[0];
+        c.near(what + "time of the first change", cells[i].times[0].dbl(), lost + latency, 1e-4);
+    }
+    std::cout << what << "packets received, downlink " << downlink[i].count - downlinkBefore[i]
+              << ", uplink " << uplink[i].count - uplinkBefore[i] << " of 300" << std::endl;
+    if (test.cells.back() != 0) {
+        expect(what + "downlink traffic", downlink[i].count > downlinkBefore[i] + 100);
+        expect(what + "uplink traffic", uplink[i].count > uplinkBefore[i] + 100);
+    }
+}
+c.summary();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

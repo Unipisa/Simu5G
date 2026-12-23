@@ -3,7 +3,7 @@ Two LEO cells, 1 and 2, whose satellites follow each other on the same orbit, th
 
 Checked:
 - a UE that measures the two LEO satellites as they move hands over when the second one gets better than the first by the
-  hysteresis, once, and has traffic after the first one has set;
+  hysteresis, once, before the first one sets, and has traffic after that;
 - handovers from LEO to GEO and from GEO to LEO take the round trip of the new cell, which in LEO is that of the moment;
 - a UE of a LEO cell chooses the GEO cell if it is better than the other LEO cell, though its beacons arrive much later.
 
@@ -125,7 +125,7 @@ cmdenv-log-prefix = ""
 *.leo*.mobility.tleLine1 = "1 51472U 22010S   22053.00000000  .00000000  00000+0  00000-0 0  9995"
 *.leo*.mobility.tleLine2 = "2 51472  70.0000 000.0000 0000000  00.0000 000.0000 15.73209361  2401"
 *.leo1.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-57-50"
-*.leo2.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-53-40"
+*.leo2.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-53-50"
 *.geo.mobility.initialLatitude = 0deg
 *.geo.mobility.initialLongitude = 25deg
 *.geo.mobility.initialAltitude = 35786km
@@ -190,8 +190,12 @@ for (int i = 0; i < numCases; i++) {
     network->getSubmodule("server")->getSubmodule("app", i)->subscribe("cbrReceivedBytes", &uplink[i]);
 }
 
-wait(25);
-expect("the first satellite has set", ntnBinder->getRoundTripDelay(MacNodeId(1), MacNodeId(2049)) > ntnBinder->getCellRoundTripDelay(MacNodeId(1)));
+while (ntnBinder->getRoundTripDelay(MacNodeId(1), MacNodeId(2049)) <= ntnBinder->getCellRoundTripDelay(MacNodeId(1)) && simTime() < 25)
+    wait(0.05);
+simtime_t setTime = simTime();
+std::cout << "the first satellite sets at " << setTime << std::endl;
+expect("the first satellite sets", setTime < 25);
+wait(25 - setTime);
 int downlinkBefore[numCases], uplinkBefore[numCases];
 for (int i = 0; i < numCases; i++) {
     downlinkBefore[i] = downlink[i].count;
@@ -217,7 +221,8 @@ for (int i = 0; i < numCases; i++) {
     expect(what + "downlink traffic", downlink[i].count > downlinkBefore[i] + 150);
     expect(what + "uplink traffic", uplink[i].count > uplinkBefore[i] + 150);
 }
-expect("the first handover is during the pass, not at its beginning", !cells[0].changes.empty() && cells[0].changes[0].first > 3);
+expect("the measured handover is during the pass, not at its beginning",
+        !cells[0].changes.empty() && cells[0].changes[0].first > 3 && cells[0].changes[0].first < setTime - 1);
 c.summary();
 
 %contains: stdout

@@ -24,10 +24,16 @@ import simu5g.stack.rrc.ConnectionControlUe;
 // times, as their paths have different lengths. So when the UE receives a cell
 // better than its own by the hysteresis, it goes on collecting beacons for the
 // beaconCollectionTime, and then hands over to the best cell among them, if it
-// is still better than the serving one by the hysteresis. Likewise, a UE whose
-// serving cell falls below minRssi detaches only if it has received no other
-// cell by the end of that time. Without satellite cells involved, the UE behaves
+// is still better than the serving one by the hysteresis. Without satellite cells involved, the UE behaves
 // as with ~ConnectionControlUe.
+//
+// A satellite cell is lost if its beacon falls below minRssi, or if the UE
+// receives none for servingCellTimeout: when the satellite sets, the beacons just
+// stop. The UE then hands over to the best of the cells received within
+// servingCellTimeout, without hysteresis, and it detaches if there is none. A
+// detached UE attaches to the best cell as soon as it receives one. In 3GPP this is a
+// radio link failure followed by the selection of a cell (TS 38.331, 5.3.10 and
+// 5.3.7), which is not limited to the cells with an X2 link to the lost one.
 //
 // Compared with 3GPP TS 38.331, 5.5.4 and 5.5.5:
 // - each cell is compared with the serving one only, as in event A3;
@@ -54,4 +60,8 @@ simple NtnConnectionControlUe extends ConnectionControlUe
         // delays of the cells, or the late ones do not count: the default does for satellites at the same
         // altitude, above 10 degrees of elevation. With both GEO and LEO satellites it takes about 300ms
         double beaconCollectionTime @unit(s) = default(40ms);
+
+        // How long the UE stays in a satellite cell without receiving its beacons. With a beacon
+        // per second, the default lets two of them go missing
+        double servingCellTimeout @unit(s) = default(2.5s);
 }

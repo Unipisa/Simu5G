@@ -38,14 +38,23 @@ class NtnConnectionControlUe : public ConnectionControlUe
     /** Scheduled while the beacons are collected: the UE chooses its cell when it expires */
     cMessage *beaconCollectionTimer_ = nullptr;
 
-    /** The last SINR of each other cell the UE may go to, among the beacons collected so far */
-    std::map<MacNodeId, double> collectedCells_;
+    simtime_t servingCellTimeout_;
+
+    /** Scheduled while the UE is in a satellite cell: the cell is lost when it expires. Each beacon of the cell restarts it */
+    cMessage *servingCellTimer_ = nullptr;
+
+    struct Measurement { double sinr; simtime_t time; };
+
+    /** The last measurement of each other cell that the UE may go to from the serving one */
+    std::map<MacNodeId, Measurement> measuredCells_;
 
   protected:
     void initialize(int stage) override;
     void handleMessage(cMessage *msg) override;
 
     virtual bool isSatelliteCell(MacNodeId cellId) const { return ntnBinder_->getGnbAssociation(cellId) != nullptr; }
+
+    virtual bool isHandoverInProgress() const { return handoverStarter_->isScheduled() || handoverTrigger_ != nullptr; }
 
     virtual void servingCellMeasured(double sinr);
     virtual void otherCellMeasured(MacNodeId cellId, double sinr);
@@ -54,12 +63,23 @@ class NtnConnectionControlUe : public ConnectionControlUe
     virtual bool isBetterThanServingCell(double sinr) const { return sinr > servingNodeRssi_ + hysteresisThreshold_; }
 
     virtual void startBeaconCollection();
+    virtual void restartServingCellTimer();
 
-    /** Hands over to the best of the cells collected, if it is better than the serving one. */
-    virtual void chooseCell();
+    /** The beacons of the serving cell have stopped: leaves it for the best of the other cells, or detaches. */
+    virtual void servingCellSilent();
+
+    /** Has any other cell be better than the serving one. */
+    virtual void servingCellLost();
+
+    /**
+     * Hands over to the best of the cells measured since the given time, if it is better than the serving one.
+     * If the serving one is lost, all the cells measured within servingCellTimeout count.
+     */
+    virtual void chooseCell(simtime_t since);
 
     /** Adds the round trip of the new cell to the time that the attachment takes. */
     void startHandover() override;
+    void doHandover() override;
 
   public:
     ~NtnConnectionControlUe() override;
