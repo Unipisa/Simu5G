@@ -91,7 +91,7 @@ network NtnBase
         ue[numUe]: NtnNrUe {
             @display("p=720,510");
         }
-        worldMapVisualizer: <default("")> like IWorldMapVisualizer if typename != "" { // "WorldMapVisualizer" shows the satellites on a map
+        worldMapVisualizer: <default("WorldMapVisualizer")> like IWorldMapVisualizer if typename != "" { // Open it in Qtenv to see the satellites on a map
             @display("p=50,575;is=s");
         }
     connections:
