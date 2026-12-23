@@ -34,6 +34,12 @@ import simu5g.stack.phy.PhyUe;
 // - each beacon is used by itself, without the layer 3 filtering and the
 //   timeToTrigger of TS 38.331, 5.5.3.2 and 5.5.4.
 //
+// A UE that starts in a satellite cell ignores the beacons of the other cells
+// until it has received one of its own, which takes at least half a round trip:
+// a handover (event A3 of TS 38.331, 5.5.4.4) needs a measurement of both cells.
+// So a UE that starts out of the coverage of its satellite stays in its cell: the
+// selection of another one after a radio link failure is not modeled.
+//
 simple NtnPhyUe extends PhyUe
 {
     parameters:

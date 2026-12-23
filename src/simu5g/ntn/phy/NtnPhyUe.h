@@ -43,6 +43,9 @@ class NtnPhyUe : public PhyUe, public INtnRadioEndpoint
 
     ReferenceSignalTimer srsTimer_;
 
+    // whether the UE has a measurement of its serving cell to compare the other cells with
+    bool servingCellMeasured_ = false;
+
   protected:
     void initialize(int stage) override;
 
@@ -51,6 +54,9 @@ class NtnPhyUe : public PhyUe, public INtnRadioEndpoint
     void frameAccepted(UserControlInfo *lteInfo) override;
     bool interceptIncomingFrame(AirFrame *frame, UserControlInfo *lteInfo) override;
     void handleSelfMessage(cMessage *msg) override;
+
+    /** Whether the frame is a beacon of another cell that arrives before the first one of the serving satellite cell. */
+    virtual bool isEarlyNeighbourBeacon(const UserControlInfo& info) const;
 
     virtual void handleCsiRs(AirFrame *frame, UserControlInfo *lteInfo);
     virtual void sendSrs();

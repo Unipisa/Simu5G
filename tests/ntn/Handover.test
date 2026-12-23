@@ -1,0 +1,152 @@
+%description:
+Two UEs of a GEO cell, with handover enabled, near a terrestrial cell that has an X2 link to theirs. The beacons of
+the terrestrial cell arrive at once, those of the satellite cell after half a round trip, about 253 ms.
+
+Checked:
+- no UE leaves the satellite cell before it has measured it, whatever it receives of the other cell;
+- a UE that receives the terrestrial cell much better hands over to it at the next beacon, once, and its traffic goes on;
+- a UE that receives it, but not better than the satellite cell, never hands over.
+
+%includes:
+#include <map>
+#include <vector>
+#include "simu5g/common/binder/Binder.h"
+#include "simu5g/ntn/phy/NtnPhyUe.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+// The last SINR measured on the beacons of each cell
+class ProbePhyUe : public NtnPhyUe
+{
+  public:
+    std::map<MacNodeId, double> beaconSinr;
+
+  protected:
+    double computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *info) override
+    {
+        double sinr = NtnPhyUe::computeReceivedBeaconPacketRssi(frame, info);
+        beaconSinr[info->getSourceId()] = sinr;
+        return sinr;
+    }
+};
+Define_Module(ProbePhyUe);
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.nodes.gNodeB;
+import simu5g.ntn.phy.NtnPhyUe;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+simple ProbePhyUe extends NtnPhyUe
+{
+    @class(ProbePhyUe);
+}
+
+network Harness extends NtnGeo
+{
+    submodules:
+        terrestrialGnb: gNodeB;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> terrestrialGnb.ppp;
+        gnb.x2++ <--> Eth10G <--> terrestrialGnb.x2++;
+}
+
+%inifile: omnetpp.ini
+[Config Handover]
+extends = GeoSatMultiUe
+network = Harness
+sim-time-limit = 5s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+*.binder.printTrafficGeneratorConfig = false
+
+*.numUe = 2
+*.ue[*].cellularNic.nrPhy.typename = "ProbePhyUe"
+**.enableHandover = true
+
+# near the first UE, far from the second
+*.terrestrialGnb.mobility.initialX = 450m
+*.terrestrialGnb.mobility.initialY = 600m
+**.mobility.constraintAreaMaxX = 10km
+*.ue[0].mobility.initialX = 400m
+*.ue[1].mobility.initialX = 4450m
+
+*.*nb.numX2Apps = 1
+*.*nb.x2App[*].server.localPort = 5000 + ancestorIndex(1)
+*.gnb.x2App[0].client.connectAddress = "terrestrialGnb%x2ppp0"
+*.terrestrialGnb.x2App[0].client.connectAddress = "gnb%x2ppp0"
+**.sctp.nagleEnabled = false
+**.sctp.enableHeartbeats = false
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c Handover
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
+const MacNodeId satelliteCell = MacNodeId(1), terrestrialCell = MacNodeId(2);
+
+struct CellListener : public cListener {
+    std::vector<std::pair<simtime_t, int>> changes;
+    void receiveSignal(cComponent *, simsignal_t, intval_t cell, cObject *) override { changes.push_back({ simTime(), (int)cell }); }
+};
+struct Counter : public cListener {
+    int count = 0;
+    void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { count++; }
+    void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { count++; }
+};
+CellListener cells[2];
+Counter downlink[2];
+ProbePhyUe *phy[2];
+for (int i = 0; i < 2; i++) {
+    cModule *ue = network->getSubmodule("ue", i);
+    phy[i] = check_and_cast<ProbePhyUe *>(ue->getModuleByPath(".cellularNic.nrPhy"));
+    ue->getModuleByPath(".cellularNic.rrc.nrConnectionControl")->subscribe("servingCell", &cells[i]);
+    ue->getModuleByPath(".app[0]")->subscribe("cbrReceivedBytes", &downlink[i]);
+}
+auto servingCell = [&] (int i) { return num(binder->getServingNode(MacNodeId(2049 + i))); };
+
+wait(0.9);
+for (int i = 0; i < 2; i++) {
+    std::string ue = "ue[" + std::to_string(i) + "] ";
+    c.near(ue + "changes of cell before the second beacon", cells[i].changes.size(), 0, 0);
+    c.near(ue + "serving cell before the second beacon", servingCell(i), num(satelliteCell), 0);
+    expect(ue + "has measured its serving cell", phy[i]->beaconSinr.count(satelliteCell) == 1);
+}
+
+wait(2.1);
+int received = downlink[0].count;
+wait(1.5);
+for (int i = 0; i < 2; i++)
+    for (auto& [cell, sinr] : phy[i]->beaconSinr)
+        std::cout << "ue[" << i << "] cell " << cell << ": " << sinr << " dB" << std::endl;
+
+// otherwise the test proves nothing
+expect("the terrestrial cell is better for ue[0]", phy[0]->beaconSinr[terrestrialCell] > phy[0]->beaconSinr[satelliteCell] + 3);
+expect("ue[1] receives the terrestrial cell, but not better",
+        phy[1]->beaconSinr[terrestrialCell] > -19 && phy[1]->beaconSinr[terrestrialCell] < phy[1]->beaconSinr[satelliteCell] + 3);
+
+c.near("ue[0] changes of cell", cells[0].changes.size(), 1, 0);
+c.near("ue[0] serving cell", servingCell(0), num(terrestrialCell), 0);
+if (!cells[0].changes.empty())
+    c.near("ue[0] time of the handover, 50 ms after the second beacon", cells[0].changes[0].first.dbl(), 1.05, 0.001);
+expect("ue[0] downlink goes on in the new cell", downlink[0].count > received + 100);
+c.near("ue[1] changes of cell", cells[1].changes.size(), 0, 0);
+c.near("ue[1] serving cell", servingCell(1), num(satelliteCell), 0);
+c.summary();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

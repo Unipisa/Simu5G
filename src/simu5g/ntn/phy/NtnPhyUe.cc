@@ -83,8 +83,23 @@ void NtnPhyUe::sendUnicast(AirFrame *frame, simtime_t duration)
     send(ntnFrame, radioOutGate_);
 }
 
+bool NtnPhyUe::isEarlyNeighbourBeacon(const UserControlInfo& info) const
+{
+    return !servingCellMeasured_ && info.getFrameType() == BEACONPKT && info.getSourceId() != servingNodeId_
+           && findNtnCellPhy(servingNodeId_) != nullptr;
+}
+
 void NtnPhyUe::handleAirFrame(cMessage *msg)
 {
+    const UserControlInfo& info = check_and_cast<AirFrame *>(msg)->getAdditionalInfo();
+    if (isEarlyNeighbourBeacon(info)) {
+        // The beacons of a satellite cell take long to arrive. The RRC would compare this one with nothing, and hand over
+        EV << "NtnPhyUe::handleAirFrame - beacon of cell " << info.getSourceId() << " deleted: serving cell " << servingNodeId_
+           << " has not been measured yet" << endl;
+        delete msg;
+        return;
+    }
+
     auto *ntnFrame = dynamic_cast<NtnAirFrame *>(msg);
     if (ntnFrame == nullptr) {
         PhyUe::handleAirFrame(msg);
@@ -135,6 +150,11 @@ void NtnPhyUe::changeServingNode(MacNodeId servingNodeId)
 {
     Enter_Method_Silent();
     PhyUe::changeServingNode(servingNodeId);
+
+    // after the initialization, the new cell is one that the RRC has chosen by its beacons
+    if (getSimulation()->getContextType() != CTX_INITIALIZE)
+        servingCellMeasured_ = true;
+
     srsTimer_.stop();
     if (NtnPhyGnb *cellPhy = findNtnCellPhy(servingNodeId_))
         srsTimer_.start(cellPhy->getSrsPeriod());
@@ -178,6 +198,9 @@ ChannelModelBase *NtnPhyUe::getChannelModel(GHz carrierFreq)
 
 double NtnPhyUe::computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *lteInfo)
 {
+    if (lteInfo->getSourceId() == servingNodeId_)
+        servingCellMeasured_ = true;
+
     if (dynamic_cast<NtnAirFrame *>(frame) == nullptr)
         return PhyUe::computeReceivedBeaconPacketRssi(frame, lteInfo);
 
