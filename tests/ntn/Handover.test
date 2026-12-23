@@ -4,7 +4,7 @@ the terrestrial cell arrive at once, those of the satellite cell after half a ro
 
 Checked:
 - no UE leaves the satellite cell before it has measured it, whatever it receives of the other cell;
-- a UE that receives the terrestrial cell much better hands over to it at the next beacon, once, and its traffic goes on;
+- a UE that receives the terrestrial cell much better hands over to it after the next beacon, once, and its traffic goes on;
 - a UE that receives it, but not better than the satellite cell, never hands over.
 
 %includes:
@@ -139,7 +139,7 @@ expect("ue[1] receives the terrestrial cell, but not better",
 c.near("ue[0] changes of cell", cells[0].changes.size(), 1, 0);
 c.near("ue[0] serving cell", servingCell(0), num(terrestrialCell), 0);
 if (!cells[0].changes.empty())
-    c.near("ue[0] time of the handover, 50 ms after the second beacon", cells[0].changes[0].first.dbl(), 1.05, 0.001);
+    c.near("ue[0] time of the handover, 40 ms to collect beacons and 50 ms to hand over after the second one", cells[0].changes[0].first.dbl(), 1.09, 0.001);
 expect("ue[0] downlink goes on in the new cell", downlink[0].count > received + 100);
 c.near("ue[1] changes of cell", cells[1].changes.size(), 0, 0);
 c.near("ue[1] serving cell", servingCell(1), num(satelliteCell), 0);

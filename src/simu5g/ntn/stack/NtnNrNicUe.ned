@@ -28,6 +28,7 @@ module NtnNrNicUe extends NrNicUe
         string ntnAntennaModelType = default("IsotropicAntennaModel"); // Type of the antenna on the service link
         nrMac.typename = default("NtnNrMacUe");
         nrPhy.typename = default("NtnPhyUe");
+        rrc.nrConnectionControl.typename = default("NtnConnectionControlUe");
 
         // The timers of the bearers cover the round trip of a satellite cell
         rrc.bearerManagement.nrRlcAmEntityModuleType = default("simu5g.ntn.stack.rlc.NtnNrRlcAmEntity");
