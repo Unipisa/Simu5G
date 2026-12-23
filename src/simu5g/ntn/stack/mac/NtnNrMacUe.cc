@@ -438,9 +438,13 @@ void NtnNrMacUe::deleteQueues(MacNodeId nodeId)
 
 void NtnNrMacUe::doHandover(MacNodeId targetEnb)
 {
+    bool wasInSatelliteCell = isInSatelliteCell();
     NrMacUe::doHandover(targetEnb);
     heldGrants_.clear();
-    if (isInSatelliteCell())
+
+    // at once, as the packets held during the handover arrive before the next slot: they have to trigger a BSR
+    updateTimers();
+    if (wasInSatelliteCell || isInSatelliteCell())
         resetRandomAccessAndBsr();
 }
 
