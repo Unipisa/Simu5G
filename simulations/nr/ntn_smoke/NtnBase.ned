@@ -28,6 +28,7 @@ import simu5g.ntn.nodes.NtnGNodeB;
 import simu5g.ntn.nodes.NtnGateway;
 import simu5g.ntn.nodes.NtnNrUe;
 import simu5g.ntn.phy.medium.NtnRadioMedium;
+import simu5g.ntn.visualizer.IWorldMapVisualizer;
 
 //
 // The part that the networks of this folder have in common: a 5G standalone
@@ -89,6 +90,9 @@ network NtnBase
         }
         ue[numUe]: NtnNrUe {
             @display("p=720,510");
+        }
+        worldMapVisualizer: <default("")> like IWorldMapVisualizer if typename != "" { // "WorldMapVisualizer" shows the satellites on a map
+            @display("p=50,575;is=s");
         }
     connections:
         server.pppg++ <--> Eth10G <--> router.pppg++;

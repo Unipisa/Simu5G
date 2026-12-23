@@ -11,3 +11,6 @@
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatSpreadUe -r 0 '--**.mac.schedulingDiscipline*="DRR"', 5s,        5614-6e99/tplx;e9be-7813/tilx;5438-0603/~tNl, PASS, radio
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c LeoSat -r 0,                          5s,        29ff-db8b/tplx;5e7a-6008/tilx;71f9-7249/~tNl, PASS, radio
 /simulations/nr/ntn_smoke/,              -f omnetpp.ini -c LeoSat -r 0 '--*.satelliteInserter.wall_clock_sim_start_time_utc="2022-02-22-13-52-54"',   5s,        dad3-468b/tplx;9be6-28b7/tilx;aca8-e0d0/~tNl, PASS, radio
+# The map must not change the simulation: tplx and ~tNl are those of GeoSat and of LeoSat above
+/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c GeoSatMap -r 0 --cmdenv-fake-gui=true --cmdenv-fake-gui-after-event-probability=0.001 --cmdenv-fake-gui-before-event-probability=0, 5s,        a114-a018/tplx;f1cc-b1c9/~tNl, PASS, radio
+/simulations/nr/ntn_smoke/,              -f omnetpp.ini -c LeoSatMap -r 0 --cmdenv-fake-gui=true --cmdenv-fake-gui-after-event-probability=0.001 --cmdenv-fake-gui-before-event-probability=0, 5s,        29ff-db8b/tplx;71f9-7249/~tNl, PASS, radio

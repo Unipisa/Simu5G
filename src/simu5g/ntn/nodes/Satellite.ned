@@ -28,6 +28,7 @@ module Satellite
         @networkNode;
         @labels(node,wireless-node);
         @display("i=device/satellite;bgb=500,400");
+        string canvasImage = default("device/satellite_vs"); // The icon that INET's network node visualizers show
         int macNodeId = default(31744 + simu5g_seq("Satellite_macNodeId")); // In the range reserved for satellites
         mobility.updateFromDisplayString = default(false); // The position is a geographic one: that of the icon must not replace it
         relay.macNodeId = this.macNodeId;

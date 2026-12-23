@@ -16,7 +16,9 @@ does not change the results of other networks. It includes:
   elevation of the cell;
 - propagation delay, and what copes with it: uplink grants timed on the round
   trip, H-ARQ with up to 32 processes and with the feedback disabled for some of
-  them, and MAC and RLC timers derived from the round trip.
+  them, and MAC and RLC timers derived from the round trip;
+- `WorldMapVisualizer`, an optional module that shows the satellites on a world
+  map in Qtenv (see `GeoSatMap` and `LeoSatMap`). It does not change the results.
 
 Handover and interference between satellite links are not supported. There are
 examples in `simulations/nr/ntn_smoke`, and tests in `tests/ntn`.
