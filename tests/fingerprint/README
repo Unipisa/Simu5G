@@ -77,6 +77,16 @@ Re-recording preserves tags: the runner rewrites only the fingerprint string,
 in place, on the line it came from.
 
 
+NTN scenarios
+-------------
+
+The rows of the non-terrestrial networks are in `../ntn/simulations.csv`. They
+are not in this folder, where they would run by default, because they need the
+Simu5G_NTN feature, which is disabled by default:
+
+    ./fingerprints ../ntn/simulations.csv
+
+
 Notes on INET/OMNeT++ versions:
 
 - **Fingerprints are INET/OMNeT++ version specific**: the fingerprints

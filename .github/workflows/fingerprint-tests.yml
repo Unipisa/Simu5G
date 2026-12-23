@@ -127,4 +127,10 @@ jobs:
           echo "::group::Running NTN tests"
           cd $GITHUB_WORKSPACE/Simu5G/tests/ntn
           ./runtest
+          cd ../fingerprint
+          if [ "$MODE" = "debug" ]; then
+            ./fingerprints -d ../ntn/simulations.csv
+          else
+            ./fingerprints ../ntn/simulations.csv
+          fi
           echo "::endgroup::"

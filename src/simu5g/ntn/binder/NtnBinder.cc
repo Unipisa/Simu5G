@@ -93,6 +93,8 @@ void NtnBinder::setGnbAssociation(MacNodeId gnbId, MacNodeId gatewayId, MacNodeI
         throw cRuntimeError("Cannot create NTN association of gNodeB %hu: %hu is not the id of a registered NTN gateway", num(gnbId), num(gatewayId));
     if (getNodeTypeById(satelliteId) != SATELLITE_NODE || getRelayNode(satelliteId) == nullptr)
         throw cRuntimeError("Cannot create NTN association of gNodeB %hu: %hu is not the id of a registered satellite", num(gnbId), num(satelliteId));
+    if (!(minElevation >= 0 && minElevation <= 90))
+        throw cRuntimeError("The lowest elevation of the satellite of gNodeB %hu is %g degrees, and it must be from 0 to 90", num(gnbId), minElevation);
 
     gnbAssociations_[gnbId] = GnbNtnAssociation{gnbId, gatewayId, satelliteId, minElevation, minSatelliteAltitude};
     cellRoundTripDelays_.erase(gnbId);    // the geometry is a new one

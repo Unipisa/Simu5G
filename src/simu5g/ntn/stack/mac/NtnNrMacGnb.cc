@@ -64,6 +64,8 @@ void NtnNrMacGnb::initialize(int stage)
         ntnBinder_.reference(this, "ntnBinderModule", true);
         dlHarqFeedback_ = readHarqFeedback(this, "ntnDownlinkHarqFeedbackDisabled");
         ulHarqFeedback_ = readHarqFeedback(this, "ntnUplinkHarqModeB");
+        if (par("ntnGrantProcessingDelay").doubleValue() < 0)
+            throw cRuntimeError("ntnGrantProcessingDelay cannot be negative");
     }
     NrMacGnb::initialize(stage);
 }

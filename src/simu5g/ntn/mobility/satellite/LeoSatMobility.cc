@@ -26,6 +26,7 @@
 #include "simu5g/ntn/mobility/satellite/LeoSatMobility.h"
 
 #include <cmath>
+#include <regex>
 #include <utility>
 #include <vector>
 
@@ -135,7 +136,8 @@ void LeoSatMobility::initializeTimeState()
     std::istringstream iss(wallClockSimStartTimeUtc_);
     std::tm tmp = {};
     iss >> std::get_time(&tmp, "%Y-%m-%d-%H-%M-%S");
-    if (iss.fail())
+    // std::get_time() accepts a string that ends too early, on some platforms
+    if (iss.fail() || !std::regex_match(wallClockSimStartTimeUtc_, std::regex("\\d{4}(-\\d{1,2}){5}")))
         throw cRuntimeError("LeoSatMobility::initializeTimeState - invalid wallClockSimStartTimeUtc '%s', expected YYYY-MM-DD-HH-MM-SS", wallClockSimStartTimeUtc_.c_str());
 
     wallClockStartTime_.year = tmp.tm_year + 1900;

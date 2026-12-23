@@ -1,5 +1,26 @@
 # What's New in Simu5G
 
+## Unreleased
+
+**Non-terrestrial networks.** The new `Simu5G_NTN` feature adds NR cells served
+through a transparent (bent-pipe) satellite, in geostationary or in low Earth
+orbit. It is disabled by default, requires GeographicLib (see `INSTALL.md`), and
+does not change the results of other networks. It includes:
+
+- nodes: `NtnGNodeB`, `NtnGateway`, `Satellite` and `NtnNrUe`, with the
+  `NtnBinder` and `NtnRadioMedium` network-level modules;
+- the channel of the service and of the feeder link (3GPP TR 38.811), and the
+  antennas of satellites and gateways (TR 38.821);
+- satellite mobility: a geostationary position, or an orbit computed from a TLE
+  with SGP4. There is no service while the satellite is below the lowest
+  elevation of the cell;
+- propagation delay, and what copes with it: uplink grants timed on the round
+  trip, H-ARQ with up to 32 processes and with the feedback disabled for some of
+  them, and MAC and RLC timers derived from the round trip.
+
+Handover and interference between satellite links are not supported. There are
+examples in `simulations/nr/ntn_smoke`, and tests in `tests/ntn`.
+
 ## v1.9.0 (2026-12-09)
 
 Since version 1.3.1, the overhaul of Simu5G has reworked and extended most of

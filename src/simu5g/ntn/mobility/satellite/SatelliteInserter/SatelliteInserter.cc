@@ -78,6 +78,8 @@ void SatelliteInserter::initialize(int stage)
 void SatelliteInserter::parseTleFile(std::string path)
 {
     std::ifstream tleFile(path);
+    if (!tleFile)
+        throw cRuntimeError("Cannot open the TLE file '%s'", path.c_str());
     std::string tleLine;
     int tleLineNumber = 0;
     TLE tle;

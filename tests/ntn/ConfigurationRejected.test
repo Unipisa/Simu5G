@@ -1,0 +1,54 @@
+%description:
+Mistakes in the configuration of the scenarios of simulations/nr/ntn_smoke. Each run has one, and must
+stop with an error that tells it. The interference is in NtnInterferenceRejected.test, and the H-ARQ
+processes in HarqFeedback.test.
+
+%file: harness.ned
+import simu5g.nodes.NrUe;
+import simu5g.simulations.nr.ntn_smoke.NtnBase;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+import simu5g.simulations.nr.ntn_smoke.NtnLeo;
+
+network NoSatellite extends NtnBase {}
+network Geo extends NtnGeo {}
+network Leo extends NtnLeo {}
+
+network PlainUe extends NtnGeo
+{
+    submodules:
+        plainUe: NrUe;
+}
+
+%inifile: omnetpp.ini
+[Config Rejected]
+extends = GeoSat, LeoSat
+sim-time-limit = 0.3s
+cmdenv-stop-batch-on-error = false
+output-scalar-file = ${resultdir}/${case = 1..11}.sca
+
+*.gnb.ntnGatewayId = ${case} == 1 ? 30721 : 30720
+*.gnb.satelliteId = ${case} == 2 ? 31745 : 31744
+*.gnb.ntnMinElevation = ${case} == 4 ? 95deg : 10deg
+*.satellite.mobility.initialAltitude = ${case} == 5 ? 50km : 35786km
+*.gnb.scenario = ${case} == 6 ? "URBAN_MACROCELL" : "NTN_RURAL"
+**.ntnGrantProcessingDelay = ${case} == 7 ? -1ms : 0ms
+**.frequencyOffset = ${case} == 8 ? -5GHz : 0GHz
+*.satelliteInserter.pathToTleFile = ${case} == 10 ? "missing.txt" : "../../../../simulations/nr/ntn_smoke/space_Veins-1.txt"
+*.satelliteInserter.wall_clock_sim_start_time_utc = ${case} == 11 ? "2022-02-22" : "2022-02-22-13-55-40"
+
+network = ${Geo, Geo, NoSatellite, Geo, Geo, Geo, Geo, Geo, PlainUe, Leo, Leo ! case}
+*.plainUe.servingNodeId = 0
+*.plainUe.nrServingNodeId = 1
+*.plainUe.mobility.initialX = 500m
+*.plainUe.mobility.initialY = 500m
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c Rejected
+
+%no-default-inifile: 1
+
+%exitcode: 1
+
+%contains-regex: stderr
+30721 is not the id of a registered NTN gateway(.|\n)*31745 is not the id of a registered satellite(.|\n)*31744 is not the id of a registered satellite(.|\n)*The lowest elevation of the satellite of gNodeB 1 is 95 degrees(.|\n)*Satellite 31744 is at an altitude of 50 km, below the minimum of 100 km of cell 1(.|\n)*The 'scenario' parameter of gNodeB 1 must be one of the NTN_ ones(.|\n)*ntnGrantProcessingDelay cannot be negative(.|\n)*The frequencyOffset parameter gives the link a frequency of -3 GHz(.|\n)*the UEs of a cell served through a satellite must be of type NtnNrUe(.|\n)*Cannot open the TLE file 'missing\.txt'(.|\n)*invalid wallClockSimStartTimeUtc '2022-02-22'
