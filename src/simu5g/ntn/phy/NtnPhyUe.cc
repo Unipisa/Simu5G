@@ -184,9 +184,10 @@ double NtnPhyUe::computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInf
     RxTrace::WhatIf whatIf(radioMedium_->getRxTrace(), "BEACON", lteInfo->getCarrierFrequency(), DL);
     if (whatIf.isActive())
         whatIf.setLink(RxTrace::nameOf(binder_, lteInfo->getSourceId()), RxTrace::nameOf(this), RxTrace::ratOf(nodeId_));
-    std::vector<double> rsrp = radioMedium_->computeReceptionRsrp(this, frame);
-    whatIf.finish(rsrp);
-    return std::accumulate(rsrp.begin(), rsrp.end(), 0.0) / rsrp.size();
+    // a SINR as for the terrestrial beacons, as the RRC compares the two and has thresholds on this scale
+    std::vector<double> sinr = ntnRadioMedium_->getNtnChannelModel(lteInfo->getCarrierFrequency(), false)->getReceptionSinr(this, frame, lteInfo);
+    whatIf.finish(sinr);
+    return std::accumulate(sinr.begin(), sinr.end(), 0.0) / sinr.size();
 }
 
 void NtnPhyUe::sendFeedback(LteFeedbackDoubleVector fbDl, LteFeedbackDoubleVector fbUl, FeedbackRequest req)

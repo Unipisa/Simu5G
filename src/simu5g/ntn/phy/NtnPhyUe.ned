@@ -22,6 +22,18 @@ import simu5g.stack.phy.PhyUe;
 // with the period that the cell tells (see ~NtnPhyGnb).
 // With a terrestrial cell it works as ~PhyUe.
 //
+// The UE measures a satellite cell on its beacons, as the mean over the resource
+// blocks of the SINR in dB over both hops, which includes the noise that the
+// satellite relays from the feeder link. It is the quantity that ~PhyUe measures
+// for a terrestrial cell, so cells of the two kinds can be compared, and the
+// thresholds of ~ConnectionControlUe (minRssi, hysteresis) apply to both. It
+// stands for the SS-SINR of TS 38.215, 5.1.5, with these simplifications:
+// - it is an average of values in dB, where SS-SINR is a ratio of linear averages;
+// - it covers the whole carrier, and not only the resource blocks of the SSB;
+// - there is no interference on the satellite links, so it is actually a SNR;
+// - each beacon is used by itself, without the layer 3 filtering and the
+//   timeToTrigger of TS 38.331, 5.5.3.2 and 5.5.4.
+//
 simple NtnPhyUe extends PhyUe
 {
     parameters:

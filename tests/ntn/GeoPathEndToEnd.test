@@ -6,7 +6,8 @@ Checked:
 - every frame, in both directions, arrives half a round trip after it was sent, plus its duration once;
 - the MAC is given the time the frame was sent as that of its reception, for the frames of a released link;
 - the CQI the gNodeB learns is at least half a round trip old, in both directions;
-- the UE measures the beacons over the satellite path;
+- the UE measures on the beacons the SINR over the satellite path, the same as on the CSI-RS, and the default
+  thresholds of the RRC suit it: the UE stays attached;
 - traffic flows in both cells, and the frames of the terrestrial cell take no propagation delay;
 - frames that the gateway has not evaluated are an error for the gNodeB;
 - the satellite leaves the network with the frames of the cell in the air.
@@ -48,7 +49,7 @@ class ProbePhyUe : public NtnPhyUe
     std::map<int, Arrivals> arrivals;
     simtime_t expectedDelay;
     int terrestrialFrames = 0;
-    double beaconRsrp = NAN;
+    double beaconSinr = NAN;
     NtnAirFrame *current = nullptr;
 
   protected:
@@ -72,10 +73,10 @@ class ProbePhyUe : public NtnPhyUe
 
     double computeReceivedBeaconPacketRssi(AirFrame *frame, UserControlInfo *info) override
     {
-        double rsrp = NtnPhyUe::computeReceivedBeaconPacketRssi(frame, info);
+        double sinr = NtnPhyUe::computeReceivedBeaconPacketRssi(frame, info);
         if (current != nullptr)
-            beaconRsrp = rsrp;
-        return rsrp;
+            beaconSinr = sinr;
+        return sinr;
     }
 };
 Define_Module(ProbePhyUe);
@@ -151,9 +152,6 @@ cmdenv-log-prefix = ""
 *.gnb.cellularNic.mac.ntnDownlinkHarqFeedbackDisabled = ""
 *.*.cellularNic.nrPhy.typename = "ProbePhyUe"
 **.enableHandover = true
-# the beacons of a satellite cell are measured as RSRP, the default threshold is a SINR
-*.ue[0].**.minRssiDefault = false
-*.ue[0].**.minRssi = -150dB
 
 *.terrestrialGnb.mobility.initialX = 600m
 *.terrestrialGnb.mobility.initialY = 700m
@@ -185,13 +183,15 @@ cModule *network = getSimulation()->getSystemModule();
 auto *ue = check_and_cast<ProbePhyUe *>(network->getModuleByPath("ue[0].cellularNic.nrPhy"));
 auto *terrestrialUe = check_and_cast<ProbePhyUe *>(network->getModuleByPath("terrestrialUe.cellularNic.nrPhy"));
 auto *gnb = check_and_cast<ProbePhyGnb *>(network->getModuleByPath("gnb.cellularNic.phy"));
+auto *binder = check_and_cast<Binder *>(network->getSubmodule("binder"));
 auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
 
 struct Counter : public cListener {
     int count = 0;
+    double last = NAN;
     void receiveSignal(cComponent *, simsignal_t, intval_t, cObject *) override { count++; }
     void receiveSignal(cComponent *, simsignal_t, uintval_t, cObject *) override { count++; }
-    void receiveSignal(cComponent *, simsignal_t, double, cObject *) override { count++; }
+    void receiveSignal(cComponent *, simsignal_t, double value, cObject *) override { count++; last = value; }
     void receiveSignal(cComponent *, simsignal_t, cObject *, cObject *) override { count++; }
 };
 Counter downlink, uplink, terrestrial, sinrDl, sinrUl;
@@ -227,7 +227,10 @@ expect("age of the uplink CQI", gnb->arrivals[SRSPKT].minAge >= halfRoundTrip);
 c.near("one downlink measurement per CSI-RS", sinrDl.count, ue->arrivals[CSIRSPKT].count, 0);
 c.near("one uplink measurement per SRS", sinrUl.count, gnb->arrivals[SRSPKT].count, 0);
 c.near("CSI-RS, one every 10 ms", ue->arrivals[CSIRSPKT].count, (2.5 - 0.2543) / 0.01, 1);
-c.near("beacon RSRP", ue->beaconRsrp, -115, 35);
+// the UE does not move, so the two signals cross the same channel
+c.near("SINR of the beacons, that of the CSI-RS", ue->beaconSinr, sinrDl.last, 1e-6);
+c.near("beacons, one every second", ue->arrivals[BEACONPKT].count, 3, 0);
+c.near("serving cell after the beacons", num(binder->getServingNode(MacNodeId(2049))), 1, 0);
 
 expect("downlink traffic", downlink.count > 0);
 expect("uplink traffic", uplink.count > 0);
