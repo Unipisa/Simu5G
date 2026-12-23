@@ -118,8 +118,8 @@ class ProbeMacUe : public NtnNrMacUe
     {
         auto info = check_and_cast<inet::Packet *>(pkt)->getTag<UserControlInfo>();
         if (info->getFrameType() == DATAPKT)
-            // a PDU with no data, only a report, goes on the processes for UM
-            probe.transmitted(info.get(), harqTxBuffers_.at(info->getCarrierFrequency()).at(info->getDestId()), um || emptyScheduleList_, ttiPeriod_);
+            // a PDU with no data, only a report, and Msg3 go on the processes for UM
+            probe.transmitted(info.get(), harqTxBuffers_.at(info->getCarrierFrequency()).at(info->getDestId()), um || emptyScheduleList_ || contentionResolutionDeadline_ > SIMTIME_ZERO, ttiPeriod_);
         NtnNrMacUe::sendLowerPackets(pkt);
     }
 

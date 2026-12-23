@@ -1,0 +1,235 @@
+%description:
+Random access in the GEO scenario of simulations/nr/ntn_smoke, with probes in the MACs that make it fail.
+
+The runs are: no failure; no response to the first two preambles; a collision for every preamble until the
+radio link failure, with the re-establishment of the connection after it; no grant after the first two
+responses; the first two transmissions of Msg3 received with errors.
+
+Checked:
+- the UE sends no preamble while it holds a grant, waits for a response or waits for the contention resolution;
+- when the next preamble is sent after each kind of failure;
+- the radio link failure after the last preamble allowed, and the traffic after the re-establishment;
+- the retransmission of Msg3 is waited for;
+- a grant after Msg3 ends the random access.
+
+%includes:
+#include <cstring>
+#include <vector>
+#include "simu5g/common/LteControlInfoTags_m.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacGnb.h"
+#include "simu5g/ntn/stack/mac/NtnNrMacUe.h"
+#include "simu5g/stack/mac/packet/LteRac_m.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+class ProbeMacGnb : public NtnNrMacGnb
+{
+  public:
+    std::string failure;
+    int preambles = 0, responses = 0, releases = 0;
+    std::vector<simtime_t> received;
+
+    void deleteQueues(MacNodeId nodeId) override
+    {
+        releases++;
+        NtnNrMacGnb::deleteQueues(nodeId);
+    }
+
+  protected:
+    void initialize(int stage) override
+    {
+        NtnNrMacGnb::initialize(stage);
+        failure = getSystemModule()->par("failure").stringValue();
+    }
+
+    void macHandleRac(cPacket *pkt) override
+    {
+        if (++preambles <= 2 && failure == "noResponse")
+            delete pkt;
+        else
+            NtnNrMacGnb::macHandleRac(pkt);
+    }
+
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        auto packet = check_and_cast<inet::Packet *>(pkt);
+        auto frameType = packet->getTag<UserControlInfo>()->getFrameType();
+        bool collision = failure == "collision" && releases == 0;
+        if (frameType == RACPKT) {
+            responses++;
+            if (collision) {
+                auto response = packet->removeAtFront<LteRac>();
+                response->setSuccess(false);
+                packet->insertAtFront(response);
+            }
+        }
+        if (frameType == GRANTPKT && (collision || (failure == "noGrant" && responses <= 2)))
+            delete pkt;
+        else
+            NtnNrMacGnb::sendLowerPackets(pkt);
+    }
+
+    void handleMessage(cMessage *msg) override
+    {
+        if (msg->arrivedOn("phyIn")) {
+            auto packet = check_and_cast<inet::Packet *>(msg);
+            if (packet->getTag<UserControlInfo>()->getFrameType() == DATAPKT) {
+                if (received.size() < 2 && failure == "msg3Lost")
+                    packet->getTagForUpdate<PhyReceptionInd>()->setDeciderResult(false);
+                received.push_back(simTime());
+            }
+        }
+        NtnNrMacGnb::handleMessage(msg);
+    }
+};
+Define_Module(ProbeMacGnb);
+
+class ProbeMacUe : public NtnNrMacUe
+{
+  public:
+    std::vector<simtime_t> preambles, responses, failures, msg3Times, resolutions;
+    int wrongPreambles = 0;
+
+    unsigned int failedPreambles() { return currentRacTry_; }
+    bool waiting() { return contentionResolutionDeadline_ > SIMTIME_ZERO; }
+
+    void deleteQueues(MacNodeId nodeId) override
+    {
+        failures.push_back(simTime());
+        NtnNrMacUe::deleteQueues(nodeId);
+    }
+
+  protected:
+    void sendLowerPackets(cPacket *pkt) override
+    {
+        if (check_and_cast<inet::Packet *>(pkt)->getTag<UserControlInfo>()->getFrameType() == RACPKT) {
+            preambles.push_back(simTime());
+            for (auto& [carrier, held] : heldGrants_)
+                if (!held.empty())
+                    wrongPreambles++;
+            if (waiting() || raRespTimer_ > 0 || racBackoffTimer_ > 0)
+                wrongPreambles++;
+        }
+        NtnNrMacUe::sendLowerPackets(pkt);
+    }
+
+    void macHandleRac(cPacket *pkt) override
+    {
+        responses.push_back(simTime());
+        NtnNrMacUe::macHandleRac(pkt);
+    }
+
+    void macHandleGrant(cPacket *pkt) override
+    {
+        bool waited = waiting();
+        simtime_t oldMsg3Time = msg3Time_;
+        NtnNrMacUe::macHandleGrant(pkt);
+        if (waited && !waiting())
+            resolutions.push_back(simTime());
+        else if (waited && msg3Time_ != oldMsg3Time)
+            msg3Times.push_back(msg3Time_);
+    }
+};
+Define_Module(ProbeMacUe);
+
+%file: harness.ned
+import simu5g.ntn.stack.mac.NtnNrMacGnb;
+import simu5g.ntn.stack.mac.NtnNrMacUe;
+import simu5g.simulations.nr.ntn_smoke.NtnGeo;
+
+module ProbeMacGnb extends NtnNrMacGnb
+{
+    @class(ProbeMacGnb);
+}
+
+module ProbeMacUe extends NtnNrMacUe
+{
+    @class(ProbeMacUe);
+}
+
+network Harness extends NtnGeo
+{
+    parameters:
+        string failure;
+    submodules:
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[Config RandomAccess]
+extends = GeoSat
+network = Harness
+sim-time-limit = 10s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.gnb.cellularNic.mac.typename = "ProbeMacGnb"
+*.*.cellularNic.nrMac.typename = "ProbeMacUe"
+*.failure = ${"none", "noResponse", "collision", "noGrant", "msg3Lost"}
+*.ue[0].cellularNic.nrMac.maxRacAttempts = 3
+*.*.cellularNic.rrc.bearerManagement.t311 = 100ms
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c RandomAccess
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+auto expect = [&] (const std::string& what, bool ok) { c.near(what, ok, 1, 0); };
+auto ms = [] (simtime_t t) { return t.dbl() * 1000; };
+
+cModule *network = getSimulation()->getSystemModule();
+auto *gnb = check_and_cast<ProbeMacGnb *>(network->getModuleByPath("gnb.cellularNic.mac"));
+auto *ue = check_and_cast<ProbeMacUe *>(network->getModuleByPath("ue[0].cellularNic.nrMac"));
+auto *ntnBinder = check_and_cast<NtnBinder *>(network->getSubmodule("ntnBinder"));
+std::string failure = network->par("failure").stringValue();
+double cell = ms(ntnBinder->getCellRoundTripDelay(MacNodeId(1)));
+
+wait(9.5);
+
+std::cout << failure << ": " << ue->preambles.size() << " preambles, " << ue->responses.size() << " responses, " << ue->msg3Times.size()
+          << " times for Msg3, " << ue->resolutions.size() << " resolutions, " << ue->failures.size() << " link failures, "
+          << gnb->received.size() << " PDUs" << std::endl;
+expect("preambles", !ue->preambles.empty());
+c.near("preambles sent with grants or while waiting", ue->wrongPreambles, 0, 0);
+expect("contention resolved", !ue->resolutions.empty());
+expect("uplink data", !gnb->received.empty() && simTime() - gnb->received.back() < 1);
+
+if (failure == "none")
+    c.near("a single preamble before the resolution", ue->preambles.size() > 1 && ue->preambles[1] < ue->resolutions[0], 0, 0);
+if (failure == "noResponse") {
+    for (int i = 0; i < 2; i++)
+        c.near("a response window between the preambles", ms(ue->preambles[i + 1] - ue->preambles[i]), cell + 40 + 1.5, 1.5);
+    expect("the third preamble succeeds", ue->resolutions[0] > ue->preambles[2] && ue->resolutions[0] < ue->preambles[2] + 1.5);
+}
+if (failure == "collision") {
+    for (int i = 0; i < 2; i++)
+        c.near("backoff after the response", ms(ue->preambles[i + 1] - ue->responses[i]), 481, 481);
+    c.near("the failure comes with the last response", ms(ue->failures.at(0) - ue->responses[2]), 0, 1e-9);
+    c.near("the failure is at the gNodeB as well", gnb->releases, 1, 0);
+    expect("no preamble before the re-establishment", ue->preambles.at(3) >= ue->failures[0] + 0.1);
+}
+else
+    c.near("radio link failures", ue->failures.size(), 0, 0);
+if (failure == "noGrant")
+    for (int i = 0; i < 2; i++)
+        c.near("time for the contention resolution", ms(ue->preambles[i + 1] - ue->responses[i]), cell + 64 + 1, 1.01);
+if (failure == "msg3Lost") {
+    c.near("transmissions of Msg3", ue->msg3Times.size() >= 3 && ue->msg3Times[2] < ue->resolutions[0], 1, 0);
+    c.near("a single preamble before the resolution", ue->preambles.size() > 1 && ue->preambles[1] < ue->resolutions[0], 0, 0);
+}
+c.summary();
+endSimulation();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:

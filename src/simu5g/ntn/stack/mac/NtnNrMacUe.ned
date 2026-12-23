@@ -22,6 +22,9 @@ import simu5g.stack.mac.NrMacUe;
 //    and the UE holds it until then;
 //  - the H-ARQ processes are those of the gNodeB (see ~NtnNrMacGnb), not those of
 //    harqProcesses;
+//  - the UE sends no preamble while it holds grants or waits for the resolution of
+//    the contention. After maxRacAttempts preambles with no success there is a radio
+//    link failure (TS 38.321, 5.1.4);
 //  - the timers of the random access and of the buffer status reports are those of
 //    the parameters below, which replace raResponseWindow, retxBsrTimer,
 //    racBackoffMin and racBackoffMax. The latter still apply in a terrestrial cell.
@@ -35,11 +38,15 @@ module NtnNrMacUe extends NrMacUe
     parameters:
         @class("NtnNrMacUe");
         string ntnBinderModule = default("ntnBinder");
+        string bearerManagementModule = default("^.rrc.bearerManagement");
 
         // A preamble has no response within the sum of these two. The first is the delay of the start
         // of the response window: by default, the round trip (TR 38.821, 7.2.1.1.1.2)
         double ntnRaResponseWindowOffset @unit(s) = default(-1s);
         double ntnRaResponseWindow @unit(s) = default(40ms);
+
+        // How long the UE waits for a grant after Msg3, in addition to the round trip (TS 38.321, 5.1.5)
+        double ntnRaContentionResolutionTimer @unit(s) = default(64ms);
 
         double ntnRetxBsrTimer @unit(s) = default(-1s);    // By default the shortest that covers the round trip
 
@@ -53,6 +60,10 @@ module NtnNrMacUe extends NrMacUe
         @statistic[ntnHeldGrants](title="Uplink grants held"; source="ntnHeldGrants"; record=mean,max);
         @signal[ntnGrantDropped](type=unsigned long);
         @statistic[ntnGrantDropped](title="Uplink grants for the same slot as another"; source="ntnGrantDropped"; record=count);
+        @signal[ntnRacPreamble](type=unsigned long);
+        @statistic[ntnRacPreamble](title="Preambles sent"; source="ntnRacPreamble"; record=count);
+        @signal[ntnRacProblem](type=unsigned long);
+        @statistic[ntnRacProblem](title="Radio link failures due to random access"; source="ntnRacProblem"; record=count);
         @signal[ntnHarqTxOccupancy](type=unsigned long);
         @statistic[ntnHarqTxOccupancy](title="Uplink H-ARQ processes in use"; source="ntnHarqTxOccupancy"; record=mean,max);
         @signal[ntnHarqTxStall](type=unsigned long);

@@ -36,6 +36,8 @@ class NtnNrMacUe : public NrMacUe
     static simsignal_t ntnGrantDroppedSignal_;
     static simsignal_t ntnHarqTxOccupancySignal_;
     static simsignal_t ntnHarqTxStallSignal_;
+    static simsignal_t ntnRacPreambleSignal_;
+    static simsignal_t ntnRacProblemSignal_;
 
     inet::ModuleRefByPar<NtnBinder> ntnBinder_;
 
@@ -47,6 +49,11 @@ class NtnNrMacUe : public NrMacUe
     // The round-trip delay of the cell that the timers are set for, zero for those of a terrestrial cell
     simtime_t timersRoundTripDelay_ = SIMTIME_ZERO;
 
+    // After a random access response: when Msg3 is sent (zero if the grant for it has not been received yet),
+    // and until when the UE waits for the resolution of the contention (zero if it is not waiting)
+    simtime_t msg3Time_ = SIMTIME_ZERO;
+    simtime_t contentionResolutionDeadline_ = SIMTIME_ZERO;
+
     // Whether the PDUs being made should be given an H-ARQ process with feedback
     bool feedbackPreferred_ = true;
 
@@ -54,6 +61,8 @@ class NtnNrMacUe : public NrMacUe
     void initialize(int stage) override;
     void handleSelfMessage() override;
     void macHandleGrant(cPacket *pkt) override;
+    void macHandleRac(cPacket *pkt) override;
+    void checkRAC() override;
     void macPduMake(MacCid cid) override;
     LteHarqBufferTx *createTxHarqBuffer(MacNodeId destId, Direction dir) override;
     LteHarqBufferRx *createRxHarqBuffer(MacNodeId src, const UserControlInfo *userInfo) override;
@@ -64,6 +73,20 @@ class NtnNrMacUe : public NrMacUe
     virtual NtnNrMacGnb *findSatelliteCellMac() const;
 
     virtual void emitHarqOccupancy();
+
+    bool isInSatelliteCell() const { return timersRoundTripDelay_ > SIMTIME_ZERO; }
+
+    /** Counts a preamble with no success, and declares a radio link failure if it was the last one allowed. */
+    virtual void handleFailedPreamble();
+
+    /** Follows the contention resolution when a grant arrives that is valid from the given time. */
+    virtual void updateContentionResolution(simtime_t grantActivationTime);
+
+    virtual simtime_t computeContentionResolutionDeadline(simtime_t startTime) const;
+    virtual bool isMsg3Nacked() const;
+
+    /** Abandons a random access in progress. */
+    virtual void resetRandomAccess();
 
     /** Sets the timers of the random access and of the BSR for the cell that serves the UE. */
     virtual void updateTimers();
