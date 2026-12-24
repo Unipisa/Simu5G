@@ -86,6 +86,8 @@ class NtnStochasticChannelModel : public StochasticChannelModel
     virtual std::vector<double> resolveFading(const RadioLink& link, const HopGeometry& geometry, DeploymentScenario scenario, bool los);
     virtual double computeAttenuation(const RadioLink& link, const HopGeometry& geometry, DeploymentScenario scenario, bool los);
 
+    /** In Hz: 12 subcarriers, whose spacing depends on the numerology of the carrier. */
+    double getResourceBlockBandwidth() const;
     std::vector<double> getBandCenterFrequencies() const;
     void reportSatelliteVisibility(const RadioLink& link, const HopGeometry& geometry);
 

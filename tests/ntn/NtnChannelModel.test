@@ -1,7 +1,7 @@
 %description:
 The NTN channel model on the radio medium, beyond the link budget of a hop (see NtnChannelReference.test):
 the choice of the model by link, the evaluations over both hops that involve no frame, the state of the
-links (line of sight, shadowing, fading), and the errors.
+links (line of sight, shadowing, fading), the noise with each numerology, and the errors.
 
 The random quantities are checked against TR 38.811: the LOS probability of table 6.6.1-1, the standard
 deviation of the shadowing of table 6.6.2-3, and a fading of unit mean power.
@@ -34,7 +34,7 @@ network Harness
         ntnBinder: NtnBinder;
         geoRef: GeographicReferenceSystem;
         carrierAggregation: CarrierAggregation;
-        radioMedium: NtnRadioMedium { numCarriers = 2; }
+        radioMedium: NtnRadioMedium { numCarriers = 5; }
         serviceAntenna: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; }
         feederAntenna: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; }
         gatewayAntenna: GatewayAntennaModel;
@@ -53,9 +53,12 @@ cmdenv-log-prefix = ""
 *.binder.printTrafficGeneratorConfig = false
 *.geoRef.referenceLatitude = 43.7deg
 *.geoRef.referenceLongitude = 10.4deg
-*.carrierAggregation.numComponentCarriers = 2
+*.carrierAggregation.numComponentCarriers = 5
 *.carrierAggregation.componentCarrier[0].carrierFrequency = 2GHz
 *.carrierAggregation.componentCarrier[1].carrierFrequency = 27GHz
+# to compare the noise with the numerologies from 1 to 3
+*.carrierAggregation.componentCarrier[2..4].carrierFrequency = 1GHz + index * 1GHz
+*.carrierAggregation.componentCarrier[2..4].numerologyIndex = index - 1
 *.carrierAggregation.componentCarrier[*].numResourceBlocks = 6
 **.shadowing = false
 **.fading = false
@@ -162,6 +165,31 @@ expect("no carrier at 20 GHz", medium->getNtnChannelModel(GHz(20), true) == null
     infoOf(frame.get())->setGrantedBlocks(blocks);
     std::vector<double> sinr = service->getReceptionSinr(&ue, frame.get(), infoOf(frame.get()));
     expect("unused bands", sinr.size() == numBands && sinr[0] == 0 && sinr[1] != 0 && sinr[2] == 0);
+
+    // Noise over one resource block, which is 180 kHz wide with numerology 0 and twice as wide with each of the next ones
+    for (int numerology = 0; numerology <= 3; numerology++) {
+        GHz noiseCarrier = numerology == 0 ? carrier : GHz(2 + numerology);
+        for (bool isFeeder : { false, true }) {
+            NtnStochasticChannelModel *model = medium->getNtnChannelModel(noiseCarrier, isFeeder);
+            c.near("numerology of the carrier", model->getNumerologyIndex(), numerology, 0);
+            StubNtnRadio& ground = isFeeder ? gateway : ue;
+            StubNtnRadio& space = isFeeder ? onFeeder : onService;
+            const char *groundAntenna = isFeeder ? "gatewayAntenna" : "ueAntenna", *spaceAntenna = isFeeder ? "feederAntenna" : "serviceAntenna";
+            for (bool toGround : { false, true }) {
+                // the feeder link carries the downlink to the satellite, the service link to the ground
+                Direction dir = toGround == isFeeder ? UL : DL;
+                StubNtnRadio& tx = toGround ? space : ground;
+                StubNtnRadio& rx = toGround ? ground : space;
+                auto hop = hopFrame(dir, cell, ueId, tx, 30, noiseCarrier, numBands, FEEDBACKPKT);
+                std::vector<double> rsrp(numBands, -100);
+                double noise = -100 - model->getSINR(hopLink(dir, cell, tx, rx), infoOf(hop.get()), rsrp)[2];
+                const cModule *rxAntenna = network->getSubmodule(toGround ? groundAntenna : spaceAntenna);
+                // k = -198.6 dBm/K/Hz
+                double expected = -198.6 + 10 * std::log10(rxAntenna->par("temperature").doubleValue() * 180e3 * (1 << numerology)) + rxAntenna->par("noiseFigure").doubleValue();
+                c.near("noise, numerology " + std::to_string(numerology) + (isFeeder ? ", feeder link, " : ", service link, ") + (toGround ? "to the ground" : "to the satellite"), noise, expected, 0.01);
+            }
+        }
+    }
 
     // Errors
     auto received = [&] { return service->getReceptionSinr(&ue, frame.get(), infoOf(frame.get())); };

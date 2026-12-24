@@ -144,9 +144,14 @@ double NtnStochasticChannelModel::resolveShadowing(const RadioLink& link, const 
     return it->second.value;
 }
 
+double NtnStochasticChannelModel::getResourceBlockBandwidth() const
+{
+    return 12.0 * 15000.0 * (1u << getNumerologyIndex());
+}
+
 std::vector<double> NtnStochasticChannelModel::getBandCenterFrequencies() const
 {
-    double bandWidth = 12.0 * 15000.0 * (1u << getNumerologyIndex());
+    double bandWidth = getResourceBlockBandwidth();
     double centerOffset = 0.5 * (numBands_ - 1);
     std::vector<double> frequencies(numBands_);
     for (unsigned int i = 0; i < numBands_; ++i)
@@ -251,10 +256,8 @@ std::vector<double> NtnStochasticChannelModel::getRSRP(const RadioLink& link, do
 std::vector<double> NtnStochasticChannelModel::getSINR(const RadioLink& link, UserControlInfo *lteInfo, std::vector<double> rsrpVector)
 {
     // noise over one resource block
-    // TODO the bandwidth is that of numerology 0, for any numerology
-    constexpr double rbBandwidth = 180000.0;
     const IAntennaModel& antenna = getAntenna(link.rxRadio);
-    double noise = antenna.getThermalNoise(rbBandwidth) + antenna.getNoiseFigure();
+    double noise = antenna.getThermalNoise(getResourceBlockBandwidth()) + antenna.getNoiseFigure();
 
     RbMap rbmap = lteInfo->getGrantedBlocks();
     for (unsigned int i = 0; i < numBands_; i++) {

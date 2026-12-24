@@ -248,6 +248,8 @@ cmdenv-log-prefix = ""
 *.ue[0].cellularNic.nrPhy.componentCarrierModules = ${"carrierAggregation.componentCarrier[0]", "carrierAggregation.componentCarrier[0]", "carrierAggregation.componentCarrier[0] carrierAggregation.componentCarrier[1]", "carrierAggregation.componentCarrier[0]" ! carriers}
 *.gnb.ntnMinElevation = ${10deg, 10deg, 10deg, 37.4deg ! carriers}
 *.strictElevation = ${false, false, false, true ! carriers}
+# the same power density as with numerology 0, otherwise the uplink has no more than CQI 1
+*.ue[0].cellularNic.nrPhy.ueTxPower = ${26dBm, 32dBm, 29dBm, 26dBm ! carriers}
 
 **.shortPoll.tx.ntnPollRetransmitTimer = 500ms
 
