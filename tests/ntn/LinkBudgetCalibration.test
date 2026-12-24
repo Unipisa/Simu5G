@@ -1,0 +1,236 @@
+%description:
+The link budget of the service link against that of 3GPP TR 38.821 v16.2.0, clause 6.1.3: the 30 study
+cases of Table 6.1.3.3-1 in both directions (../../data/Tr38821LinkBudget.csv), that is GEO and LEO at 600
+and 1200 km, the satellite parameters of Set 1 and Set 2, VSATs in Ka band and handhelds in S band.
+
+Each case is evaluated twice. With the "TR" terminals, whose parameters are those of Table 6.1.1.1-3, every
+term of the budget and the CNR must match the table. With the "default" terminals, which have the default
+parameters of the antenna models, the difference must be the one that these parameters explain:
+ - VSAT: 0.45 dB (transmit) and 0.5 dB (receive) of feeder losses, that the TR does not have, and an antenna
+   at 290 K instead of 150 K;
+ - handheld: a noise figure of 9 dB instead of 7 dB.
+
+The conditions are those of clause 6.1.3.2: LOS, clear sky, no random shadowing but the margin of the table,
+which is subtracted here, and the power of the UE spread over the channel bandwidth. The test does the latter
+itself: in a simulation the PHY of the UE applies ueTxPower to each resource block, so the uplink cases check
+the channel model and not the uplink of a simulation. The satellite power is that of a resource block, as in
+a simulation.
+
+The CNR is the SINR that the channel model returns for a frame. The table has one decimal digit, and in S band
+it has 0.1 to 0.2 dB of atmospheric loss, which the model neglects below 10 GHz as TR 38.811, 6.6.4 allows.
+
+The 3 dB beamwidths of the satellites are checked against Tables 6.1.1.1-1 and 6.1.1.1-2.
+
+The lines that begin with "budget," are the comparison in CSV form.
+
+%includes:
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
+#include "NtnChannelTestUtil.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+using namespace simu5g::ntntest;
+
+typedef std::map<std::string, std::string> Row;
+
+static std::vector<Row> readCsv(const char *fileName)
+{
+    std::ifstream in(fileName);
+    if (!in)
+        throw cRuntimeError("Cannot open %s", fileName);
+    auto split = [] (const std::string& line) {
+        std::vector<std::string> fields;
+        std::stringstream ss(line);
+        for (std::string field; std::getline(ss, field, ','); )
+            fields.push_back(field);
+        return fields;
+    };
+    std::string line;
+    std::getline(in, line);
+    std::vector<std::string> names = split(line);
+    std::vector<Row> rows;
+    while (std::getline(in, line)) {
+        std::vector<std::string> fields = split(line);
+        if (fields.size() != names.size())
+            throw cRuntimeError("Wrong number of columns in %s: %s", fileName, line.c_str());
+        Row row;
+        for (size_t i = 0; i < names.size(); i++)
+            row[names[i]] = fields[i];
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+%file: harness.ned
+import simu5g.common.binder.Binder;
+import simu5g.common.carrierAggregation.CarrierAggregation;
+import simu5g.ntn.binder.NtnBinder;
+import simu5g.ntn.mobility.georeference.GeographicReferenceSystem;
+import simu5g.ntn.phy.antennamodel.*;
+import simu5g.ntn.phy.medium.NtnRadioMedium;
+
+network Harness
+{
+    submodules:
+        binder: Binder;
+        ntnBinder: NtnBinder;
+        geoRef: GeographicReferenceSystem;
+        carrierAggregation: CarrierAggregation;
+        radioMedium: NtnRadioMedium;
+
+        // Set 1: the defaults of the model
+        GEO_set1_S: GeoNtnPlatformAntennaModel { frequencyBand = "S"; }
+        GEO_set1_KA: GeoNtnPlatformAntennaModel { frequencyBand = "KA"; }
+        LEO1200_set1_S: Leo1200NtnPlatformAntennaModel { frequencyBand = "S"; }
+        LEO1200_set1_KA: Leo1200NtnPlatformAntennaModel { frequencyBand = "KA"; }
+        LEO600_set1_S: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; }
+        LEO600_set1_KA: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; }
+
+        // Set 2: apertures, EIRP densities, gains and G/T of Table 6.1.1.1-2. The efficiencies give the gains, and the
+        // noise figures the G/T, with an antenna at 290 K.
+        GEO_set2_S: GeoNtnPlatformAntennaModel { frequencyBand = "S"; txPowerDensity = 38dBmWpMHz; txDiameter = 12m; rxDiameter = 12m; txEfficiency = 0.560944; rxEfficiency = 0.560944; noiseFigure = 6.876dB; }
+        GEO_set2_KA: GeoNtnPlatformAntennaModel { frequencyBand = "KA"; txPowerDensity = 11.5dBmWpMHz; txDiameter = 2m; rxDiameter = 1.33m; txEfficiency = 0.638589; rxEfficiency = 0.641794; noiseFigure = 5.876dB; }
+        LEO1200_set2_S: Leo1200NtnPlatformAntennaModel { frequencyBand = "S"; txPowerDensity = 40dBmWpMHz; txDiameter = 1m; rxDiameter = 1m; txEfficiency = 0.571849; rxEfficiency = 0.571849; noiseFigure = 4.276dB; }
+        LEO1200_set2_KA: Leo1200NtnPlatformAntennaModel { frequencyBand = "KA"; txPowerDensity = 1.5dBmWpMHz; txDiameter = 0.2m; rxDiameter = 0.13m; txEfficiency = 0.638589; rxEfficiency = 0.671757; noiseFigure = 0.876dB; }
+        LEO600_set2_S: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; txPowerDensity = 34dBmWpMHz; txDiameter = 1m; rxDiameter = 1m; txEfficiency = 0.571849; rxEfficiency = 0.571849; noiseFigure = 4.276dB; }
+        LEO600_set2_KA: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; txPowerDensity = -4.5dBmWpMHz; txDiameter = 0.2m; rxDiameter = 0.13m; txEfficiency = 0.638589; rxEfficiency = 0.671757; noiseFigure = 0.876dB; }
+
+        default_VSAT: VSATAntennaModel;
+        default_handheld: IsotropicAntennaModel;
+
+        // Table 6.1.1.1-3. The model multiplies the noise of the antenna by the noise figure, while the TR has
+        // T0 + (Ta - T0) / F with T0 = 290 K and Ta = 150 K: for the VSAT that is an antenna at 183.8 K.
+        TR_VSAT: VSATAntennaModel { txFeederLoss = 0dB; rxFeederLoss = 0dB; temperature = 183.8K; }
+        TR_handheld: IsotropicAntennaModel { noiseFigure = 7dB; }
+
+        test: Test;
+}
+
+%inifile: omnetpp.ini
+[General]
+network = Harness
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+*.binder.printTrafficGeneratorConfig = false
+*.geoRef.referenceLatitude = 0deg
+*.geoRef.referenceLongitude = 0deg
+*.carrierAggregation.numComponentCarriers = 3
+*.radioMedium.numCarriers = 3
+*.carrierAggregation.componentCarrier[0].carrierFrequency = 2GHz
+*.carrierAggregation.componentCarrier[1].carrierFrequency = 20GHz
+*.carrierAggregation.componentCarrier[2].carrierFrequency = 30GHz
+*.carrierAggregation.componentCarrier[*].numResourceBlocks = 1
+**.shadowing = false
+**.fading = false
+**.collectSinrStatistics = false
+
+%no-default-inifile: 1
+
+%activity:
+Checker c;
+cModule *network = getSimulation()->getSystemModule();
+auto *medium = check_and_cast<NtnRadioMedium *>(network->getSubmodule("radioMedium"));
+auto *geoRef = check_and_cast<GeographicReferenceSystem *>(network->getSubmodule("geoRef"));
+const MacNodeId cell{1}, ueId{2049}, satelliteId{31744};
+const double blockBandwidth = 180e3;
+const double boltzmann = -228.6; // dBW/K/Hz, as in the TR
+const double equator = 6378137.0;
+
+unittest::StubEndpoint gnb;
+gnb.nodeId = cell;
+gnb.scenario = NTN_RURAL;
+unittest::StubRadioRegistration gnbRadio(medium, cell, &gnb);
+
+std::vector<Row> rows = readCsv("../../data/Tr38821LinkBudget.csv");
+std::cout << "budget,terminals,case,set,orbit,terminal,dir,source,eirp,gt,fspl,atmosphere,shadowing,scintillation,cnr" << std::endl;
+
+for (const char *terminals : { "TR", "default" })
+    for (Row& row : rows) {
+        auto number = [&] (const char *column) { return std::stod(row.at(column)); };
+        auto antenna = [&] (const std::string& name) { return check_and_cast<IAntennaModel *>(network->getSubmodule(name.c_str())); };
+        bool trTerminals = !strcmp(terminals, "TR"), downlink = row["dir"] == "DL", vsat = row["terminal"] == "VSAT";
+        double frequency = number("frequency") * 1e9, bandwidth = number("bandwidth") * 1e6;
+        std::string what = std::string(terminals) + " terminals, SC" + row["case"] + " " + row["dir"] + " ";
+
+        // Both ends are on the equator, a circle whose radius is the vertical: the elevation gives the angle at its center
+        double elevation = inet::math::deg2rad(number("elevation")), altitude = number("altitude") * 1e3;
+        double centralAngle = std::acos(equator * std::cos(elevation) / (equator + altitude)) - elevation;
+        const IAntennaModel *satelliteAntenna = antenna(row["orbit"] + "_set" + row["set"] + (frequency < 13e9 ? "_S" : "_KA"));
+        const IAntennaModel *ueAntenna = antenna(std::string(terminals) + "_" + row["terminal"]);
+        StubNtnRadio satellite(medium, satelliteId, satelliteAntenna, false,
+                geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(0), inet::deg(inet::math::rad2deg(centralAngle)), inet::m(altitude))));
+        StubNtnRadio ue(medium, ueId, ueAntenna, false, geoRef->omnetFromWgs84(inet::GeoCoord(inet::deg(0), inet::deg(0), inet::m(0))));
+        StubNtnRadio& tx = downlink ? satellite : ue, & rx = downlink ? ue : satellite;
+        const IAntennaModel *txAntenna = downlink ? satelliteAntenna : ueAntenna, *rxAntenna = downlink ? ueAntenna : satelliteAntenna;
+
+        // What the channel model returns for a frame. The UE spreads its power over the channel.
+        double txPower = downlink ? satelliteAntenna->getTxPower(blockBandwidth)
+                                  : ueAntenna->getTxPower(blockBandwidth) + inet::math::fraction2dB(blockBandwidth / bandwidth);
+        GHz carrier = GHz(number("frequency"));
+        NtnStochasticChannelModel *model = medium->getNtnChannelModel(carrier, false);
+        NtnModelProbe(model).fixedLos() = true;
+        auto frame = hopFrame(downlink ? DL : UL, cell, ueId, tx, txPower, carrier, model->getNumBands());
+        double cnr = model->getSINR(&rx, frame.get(), infoOf(frame.get()))[0] - number("shadowing");
+        double attenuation = model->getAttenuation(hopLink(downlink ? DL : UL, cell, tx, rx));
+
+        // Its terms
+        NtnPropagation propagation(frequency);
+        double distance = std::sqrt(equator * equator + (equator + altitude) * (equator + altitude) - 2 * equator * (equator + altitude) * std::cos(centralAngle));
+        double fspl = propagation.computePathLoss(NTN_RURAL, distance, number("elevation"), true);
+        double atmosphere = propagation.computeAtmosphericLoss(number("elevation"));
+        double scintillation = propagation.computeScintillationLoss(number("elevation"));
+        double eirp = txPower + inet::math::fraction2dB(bandwidth / blockBandwidth) + txAntenna->computeTxGain(0, frequency) - txAntenna->getTxFeederLoss();
+        double gt = rxAntenna->computeRxGain(0, frequency) - rxAntenna->getRxFeederLoss() - rxAntenna->getRxLumpedLoss()
+            - rxAntenna->getNoiseFigure() - (rxAntenna->getThermalNoise(blockBandwidth) - 30 - boltzmann - inet::math::fraction2dB(blockBandwidth));
+
+        std::ostringstream line;
+        line << "budget," << terminals << "," << row["case"] << "," << row["set"] << "," << row["orbit"] << "," << row["terminal"] << "," << row["dir"] << ",";
+        std::cout << line.str() << "3GPP," << row["eirp"] << "," << row["gt"] << "," << row["fspl"] << "," << row["atmosphere"] << ","
+                  << row["shadowing"] << "," << row["scintillation"] << "," << row["cnr"] << std::endl;
+        std::cout << line.str() << "Simu5G," << std::setprecision(6) << eirp << "," << gt << "," << fspl << "," << atmosphere << ","
+                  << row["shadowing"] << "," << scintillation << "," << cnr << std::endl;
+
+        // The terms are those of the frame: nothing else enters its CNR
+        c.near(what + "attenuation of the frame", attenuation, fspl + atmosphere + scintillation, 1e-4);
+        c.near(what + "sum of the terms", eirp - 30 + gt - boltzmann - attenuation - number("shadowing") - inet::math::fraction2dB(bandwidth), cnr, 0.001);
+
+        const double digit = 0.051; // the table is rounded to 0.1 dB
+        c.near(what + "free space path loss", fspl, number("fspl"), digit);
+        c.near(what + "atmospheric loss", atmosphere, vsat ? number("atmosphere") : 0.0, 0.1);
+        c.near(what + "scintillation loss", scintillation, number("scintillation"), digit);
+        double terminalEirpLoss = !trTerminals && vsat && !downlink ? 0.45 : 0;
+        double terminalNoise = trTerminals || !downlink ? 0 : vsat ? 0.5 + inet::math::fraction2dB(290 / 183.8) : 2.0;
+        c.near(what + "EIRP", eirp, number("eirp") - terminalEirpLoss, 0.1);
+        c.near(what + "G/T", gt, number("gt") - terminalNoise, 0.1);
+        c.near(what + "CNR", cnr, number("cnr") - terminalEirpLoss - terminalNoise + (vsat ? 0 : number("atmosphere")), 0.15);
+    }
+
+// the full width, between the two angles at half the maximum gain
+struct { const char *antenna; double frequency; double beamwidth; } beams[] = {
+    { "GEO_set1_S", 2e9, 0.4011 }, { "LEO1200_set1_S", 2e9, 4.4127 }, { "LEO600_set1_S", 2e9, 4.4127 },
+    { "GEO_set1_KA", 20e9, 0.1765 }, { "LEO1200_set1_KA", 20e9, 1.7647 }, { "LEO600_set1_KA", 20e9, 1.7647 },
+    { "GEO_set2_S", 2e9, 0.7353 }, { "LEO1200_set2_S", 2e9, 8.8320 }, { "LEO600_set2_S", 2e9, 8.8320 },
+    { "GEO_set2_KA", 20e9, 0.4412 }, { "LEO1200_set2_KA", 20e9, 4.4127 }, { "LEO600_set2_KA", 20e9, 4.4127 },
+};
+for (auto& beam : beams) {
+    auto *antenna = check_and_cast<IAntennaModel *>(network->getSubmodule(beam.antenna));
+    double low = 0, high = beam.beamwidth;
+    for (int i = 0; i < 50; i++) {
+        double angle = (low + high) / 2;
+        (antenna->computeTxGain(angle, beam.frequency) > antenna->computeTxGain(0, beam.frequency) - inet::math::fraction2dB(2) ? low : high) = angle;
+    }
+    c.near(std::string(beam.antenna) + " 3 dB beamwidth", 2 * low, beam.beamwidth, 0.005 * beam.beamwidth);
+}
+c.summary();
+
+%contains-regex: stdout
+checks=972 failures=0
+
+%not-contains: stdout
+FAILED
