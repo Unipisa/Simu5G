@@ -3,6 +3,10 @@ The link budget of each hop of a satellite path, and the combination of the two,
 recorded from the NTN model of Simu5G v1.6.0 (../../data/NtnChannelReference.csv), with neither
 shadowing nor fading.
 
+In the NTN_RURAL and NTN_SUBURBAN rows in NLOS, v1.6.0 had the clutter loss of the urban scenarios. These rows
+have been corrected by the difference between Tables 6.6.2-3 and 6.6.2-2 of TR 38.811 v15.4.0. The SINR of the
+first hop is an input of the test, and still the one recorded.
+
 The rows cover the service link at 2 GHz and the feeder link at 27 GHz in both directions, a GEO and a
 600 km satellite, all the scenarios, LOS and NLOS, all the reference elevations of the TR 38.811 tables
 in NLOS, buildings with low and high loss, the isotropic and the VSAT antenna, and antennas pointed off

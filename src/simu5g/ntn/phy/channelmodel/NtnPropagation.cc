@@ -91,7 +91,9 @@ double NtnPropagation::computePathLoss(DeploymentScenario scenario, double dista
     if (scenario == NTN_OPEN || los)
         return pathLoss;
     int angleIndex = getAngleIndex(elevation);
-    return pathLoss + (isSband_ ? kSbandClutterLoss[angleIndex] : kKabandClutterLoss[angleIndex]);
+    if (scenario == NTN_SUBURBAN || scenario == NTN_RURAL)
+        return pathLoss + (isSband_ ? kSuburbanRuralSbandClutterLoss[angleIndex] : kSuburbanRuralKabandClutterLoss[angleIndex]);
+    return pathLoss + (isSband_ ? kUrbanSbandClutterLoss[angleIndex] : kUrbanKabandClutterLoss[angleIndex]);
 }
 
 double NtnPropagation::getShadowingStdDev(DeploymentScenario scenario, double elevation, bool los) const

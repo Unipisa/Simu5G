@@ -40,10 +40,13 @@ static constexpr std::array<double, 9> kSuburbanRuralSbandNlosSf = {8.93, 9.08, 
 static constexpr std::array<double, 9> kSuburbanRuralKabandLosSf = {1.9, 1.6, 1.9, 2.3, 2.7, 3.1, 3.0, 3.6, 0.4};
 static constexpr std::array<double, 9> kSuburbanRuralKabandNlosSf = {10.7, 10.0, 11.2, 11.6, 11.8, 10.8, 10.8, 10.8, 10.8};
 
-// TR 38.811 section 6.6.2 uses scenario-specific shadow-fading sigmas, but the clutter-loss
-// values in tables 6.6.2-1/2/3 are shared across dense urban, urban, suburban, and rural cases.
-static constexpr std::array<double, 9> kSbandClutterLoss = {34.3, 30.9, 29.0, 27.7, 26.8, 26.2, 25.8, 25.5, 25.5};
-static constexpr std::array<double, 9> kKabandClutterLoss = {44.3, 39.9, 37.5, 35.8, 34.6, 33.8, 33.3, 33.0, 32.9};
+// Clutter loss CL [dB] in NLOS from 3GPP TR 38.811, Section 6.6.2, for the reference elevation angles
+// 10, 20, ..., 90 degrees. Table 6.6.2-1 (dense urban) and Table 6.6.2-2 (urban) have the same values,
+// Table 6.6.2-3 (suburban and rural) has others.
+static constexpr std::array<double, 9> kUrbanSbandClutterLoss = {34.3, 30.9, 29.0, 27.7, 26.8, 26.2, 25.8, 25.5, 25.5};
+static constexpr std::array<double, 9> kUrbanKabandClutterLoss = {44.3, 39.9, 37.5, 35.8, 34.6, 33.8, 33.3, 33.0, 32.9};
+static constexpr std::array<double, 9> kSuburbanRuralSbandClutterLoss = {19.52, 18.17, 18.42, 18.28, 18.63, 17.68, 16.50, 16.30, 16.30};
+static constexpr std::array<double, 9> kSuburbanRuralKabandClutterLoss = {29.5, 24.6, 21.9, 20.0, 18.7, 17.8, 17.2, 16.9, 16.8};
 
 // Zenith attenuation A_zenith(f) [dB] sampled at integer frequencies 0..100 GHz from
 // ITU-R P.676 Figure 6, as referenced by the baseline method in 3GPP TR 38.811 section 6.6.4.
