@@ -4,7 +4,11 @@ the choice of the model by link, the evaluations over both hops that involve no 
 links (line of sight, shadowing, fading), the noise with each numerology, and the errors.
 
 The random quantities are checked against TR 38.811: the LOS probability of table 6.6.1-1, the standard
-deviation of the shadowing of table 6.6.2-3, and a fading of unit mean power.
+deviations of the shadowing of tables 6.6.2-1 to 6.6.2-3, and a fading of unit mean power.
+
+LOS state and shadowing must follow the elevation of the satellite over a UE that does not move, without new
+random numbers: the UE is in LOS from the elevation at which the LOS probability exceeds its random variable
+(TR 38.901, 7.6.3.3).
 
 %includes:
 #include "simu5g/ntn/common/GeoUtils.h"
@@ -220,7 +224,7 @@ expect("no carrier at 20 GHz", medium->getNtnChannelModel(GHz(20), true) == null
 expect("radios removed", medium->findRadioOnLink(satelliteId, true) == nullptr && medium->findRadioOnLink(satelliteId, false) == nullptr);
 
 {
-    // State of the links: it follows the ground end only
+    // Random variables of the links: they follow the ground end only
     StubNtnRadio satellite(medium, satelliteId, antenna("serviceAntenna"), false, at(45, 12, 600e3));
     StubNtnRadio ue(medium, ueId, antenna("ueAntenna"), false, at(43.8, 10.5, 0));
     ue.speed = 10;
@@ -279,6 +283,12 @@ expect("radios removed", medium->findRadioOnLink(satelliteId, true) == nullptr &
     const int n = 20000;
     int los = 0;
     double sum = 0, sumSquares = 0, fadingPower = 0;
+    double losAttenuation;
+    {
+        StubNtnRadio ue(medium, ueId, antenna("ueAntenna"), false, ground);
+        serviceProbe.shadowing() = false;
+        losAttenuation = service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    }
     for (int i = 0; i < n; i++) {
         MacNodeId id = MacNodeId(2049 + i);
         StubNtnRadio ue(medium, id, antenna("ueAntenna"), false, ground);
@@ -287,7 +297,7 @@ expect("radios removed", medium->findRadioOnLink(satelliteId, true) == nullptr &
         serviceProbe.dynamicLos() = true;
         serviceProbe.shadowing() = false;
         double plain = service->getAttenuation(link);
-        bool isLos = serviceProbe.losMap().at(link.stateKey()).los;
+        bool isLos = plain < losAttenuation + 1; // the clutter loss is 29 dB
         los += isLos;
         serviceProbe.shadowing() = true;
         double shadowing = service->getAttenuation(link) - plain;
@@ -305,6 +315,84 @@ expect("radios removed", medium->findRadioOnLink(satelliteId, true) == nullptr &
     c.near("mean of the shadowing", sum / n, 0, 0.03);
     c.near("standard deviation of the shadowing", std::sqrt(sumSquares / n), 1, 0.02);
     c.near("mean power of the fading", fadingPower / n, 1, 0.03);
+    serviceProbe.dynamicLos() = serviceProbe.shadowing() = false;
+}
+{
+    // A satellite that rises over UEs that do not move, in tables 6.6.1-1 and 6.6.2-1
+    struct { double elevation; double losProbability, losStdDev, nlosStdDev; double losAttenuation; } steps[] = {
+        { 10, 0.282, 3.5, 15.5 }, { 30, 0.398, 2.9, 12.4 }, { 60, 0.612, 2.7, 10.5 }, { 90, 0.981, 1.2, 9.2 }
+    };
+    StubNtnRadio satellite(medium, satelliteId, antenna("serviceAntenna"), false, at(43.7, 10.4, 600e3));
+    const inet::Coord ground = at(43.7, 10.4, 0);
+    auto moveTo = [&] (double elevation) { satellite.coord = ground + inet::Coord(1000e3 * std::cos(elevation * M_PI / 180), 0, 1000e3 * std::sin(elevation * M_PI / 180)); };
+    gnb.scenario = NTN_DENSE_URBAN;
+    for (auto& step : steps) {
+        StubNtnRadio ue(medium, ueId, antenna("ueAntenna"), false, ground);
+        moveTo(step.elevation);
+        step.losAttenuation = service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    }
+    auto drawn = [&] { return service->getRNG(0)->getNumbersDrawn(); };
+    const int n = 20000;
+    int los[4] = {}, lostLos = 0, draws = 0;
+    double largestDeviateChange = 0, sumSquares = 0;
+    for (int i = 0; i < n; i++) {
+        StubNtnRadio ue(medium, MacNodeId(2049 + i), antenna("ueAntenna"), false, ground);
+        ue.channelEndId = 200000 + i;
+        double firstDeviate = 0;
+        bool wasLos = false;
+        uint64_t before = 0;
+        for (int k = 0; k < 4; k++) {
+            moveTo(steps[k].elevation);
+            serviceProbe.dynamicLos() = true;
+            serviceProbe.shadowing() = false;
+            double plain = service->getAttenuation(hopLink(DL, cell, satellite, ue));
+            bool isLos = plain < steps[k].losAttenuation + 1; // the clutter loss is at least 25 dB
+            serviceProbe.shadowing() = true;
+            double deviate = (service->getAttenuation(hopLink(DL, cell, satellite, ue)) - plain) / (isLos ? steps[k].losStdDev : steps[k].nlosStdDev);
+            los[k] += isLos;
+            lostLos += wasLos && !isLos;
+            wasLos = isLos;
+            if (k == 0) {
+                firstDeviate = deviate;
+                before = drawn();
+            }
+            largestDeviateChange = std::max(largestDeviateChange, std::abs(deviate - firstDeviate));
+        }
+        draws += drawn() - before;
+        sumSquares += firstDeviate * firstDeviate;
+    }
+    for (int k = 0; k < 4; k++) {
+        double p = steps[k].losProbability;
+        c.near("LOS probability at " + std::to_string((int)steps[k].elevation) + " degrees, satellite rising", (double)los[k] / n, p, 4 * std::sqrt(p * (1 - p) / n));
+    }
+    c.near("UEs that lose LOS as the satellite rises", lostLos, 0, 0);
+    c.near("random numbers drawn as the satellite rises", draws, 0, 0);
+    c.near("change of the shadowing, in standard deviations", largestDeviateChange, 0, 1e-6);
+    c.near("standard deviation of the shadowing, in units of the table", std::sqrt(sumSquares / n), 1, 0.02);
+
+    // The random variables are those of all the carriers, and the UE has new ones when it moves
+    StubNtnRadio ue(medium, ueId, antenna("ueAntenna"), false, ground);
+    ue.channelEndId = 300000;
+    moveTo(30);
+    serviceProbe.dynamicLos() = false;
+    double shadowing = service->getAttenuation(hopLink(DL, cell, satellite, ue)) - steps[1].losAttenuation;
+    NtnStochasticChannelModel *serviceKa = medium->getNtnChannelModel(GHz(27), false);
+    double plainKa = serviceKa->getAttenuation(hopLink(DL, cell, satellite, ue));
+    NtnModelProbe(serviceKa).shadowing() = true;
+    c.near("same shadowing on another carrier", (serviceKa->getAttenuation(hopLink(DL, cell, satellite, ue)) - plainKa) / 2.7, shadowing / 2.9, 1e-6);
+    NtnModelProbe(serviceKa).shadowing() = false;
+    serviceProbe.shadowing() = false;
+    serviceProbe.dynamicLos() = true;
+    service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    uint64_t before = drawn();
+    ue.coord.x += 49;
+    service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    expect("same LOS variable, UE 49 m away", drawn() == before);
+    ue.coord.x += 2;
+    service->getAttenuation(hopLink(DL, cell, satellite, ue));
+    expect("new LOS variable, UE 51 m away", drawn() == before + 1);
+    serviceProbe.dynamicLos() = false;
+    gnb.scenario = NTN_RURAL;
 }
 c.summary();
 

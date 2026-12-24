@@ -30,9 +30,23 @@ class NtnStochasticChannelModel;
  */
 class NtnRadioMedium : public CellularRadioMedium
 {
+  public:
+    /**
+     * A random variable of a satellite link, whose distribution does not depend on the elevation, and
+     * where the ground end was when it was drawn.
+     */
+    struct LinkDeviate
+    {
+        inet::Coord groundPosition;
+        double value = 0;
+    };
+    typedef std::map<ChannelEndsKey, LinkDeviate> LinkDeviateMap;
+
   protected:
     inet::ModuleRefByPar<NtnBinder> ntnBinder;
     std::map<MacNodeId, IRadioEndpoint *> feederRadios; // apart from the others, as a satellite has a radio on each link
+    LinkDeviateMap losDeviates;       // for all carriers: uniform in [0, 1), compared with the LOS probability
+    LinkDeviateMap shadowingDeviates; // for all carriers: standard normal, multiplied by the standard deviation of the shadowing
 
   protected:
     void initialize(int stage) override;
@@ -58,6 +72,9 @@ class NtnRadioMedium : public CellularRadioMedium
      * given link, or the gNodeB of its cell, has left the network while the frame was in the air.
      */
     virtual bool isReceptionPossible(const NtnAirFrame *frame, bool feederLink) const;
+
+    LinkDeviateMap& getLosDeviates() { return losDeviates; }
+    LinkDeviateMap& getShadowingDeviates() { return shadowingDeviates; }
 
     std::vector<double> computeReceptionRsrp(IRadioEndpoint *receiver, AirFrame *frame) override;
 };

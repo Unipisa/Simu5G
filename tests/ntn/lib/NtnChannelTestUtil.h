@@ -47,7 +47,6 @@ class NtnModelProbe
         static auto fadingPtr() { return &Access::fading_; }
         static auto highLossPtr() { return &Access::useBuildingPenetrationHighLossModel_; }
         static auto fadingMapPtr() { return &Access::fadingMap_; }
-        static auto losMapPtr() { return &Access::losMap; }
     };
     NtnStochasticChannelModel *model_;
 
@@ -58,7 +57,6 @@ class NtnModelProbe
     bool& shadowing() { return model_->*Access::shadowingPtr(); }
     bool& fading() { return model_->*Access::fadingPtr(); }
     bool& highLoss() { return model_->*Access::highLossPtr(); }
-    ChannelState::LosMap& losMap() { return (model_->*Access::losMapPtr())(); }
     auto& fadingMap() { return model_->*Access::fadingMapPtr(); }
 };
 

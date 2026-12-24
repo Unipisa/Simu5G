@@ -30,8 +30,16 @@ import simu5g.stack.phy.channelmodel.StochasticChannelModel;
 // radios, and so is the transmit power of gateways and satellites. A UE
 // transmits with the ueTxPower of its PHY. All powers are per resource block.
 //
-// Line of sight, shadowing and fading belong to a pair of nodes, and are drawn
-// again when its ground end has moved, whatever the satellite does.
+// Line of sight, shadowing and fading belong to a pair of nodes. Their random
+// variables are drawn again when the ground end has moved, not when the
+// satellite has. What the tables of TR 38.811 give by elevation follows the
+// satellite: a link with dynamicLos is in line of sight as long as its random
+// variable is less than the line-of-sight probability at the current elevation
+// (TR 38.901, 7.6.3.3), so that a static UE gains line of sight as a satellite
+// rises and loses it as the satellite sets. Likewise, the shadowing is a
+// standard normal variable multiplied by the current standard deviation. The
+// azimuth of the satellite does not count. The fading is drawn again when the
+// elevation or the line-of-sight state changes its parameters.
 //
 // The satellite evaluates the first hop of a frame and writes its SINR in the
 // frame; the receiver of the second hop combines the two. The evaluations that
@@ -49,7 +57,7 @@ simple NtnStochasticChannelModel extends StochasticChannelModel
         double frequencyOffset @unit(Hz) = default(0Hz); // How far the frequency of the link is from that of the carrier
 
         fixedLos = default(true);
-        correlationDistance = default(50m); // How far the ground end moves before the LOS state and the shadowing are drawn again
+        correlationDistance = default(50m); // How far the ground end moves before the random variables of LOS state and shadowing are drawn again
         bgCellInterference = default(false);
         extCellInterference = default(false);
         d2dInterference = default(false);

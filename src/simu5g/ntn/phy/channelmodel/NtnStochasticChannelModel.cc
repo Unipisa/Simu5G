@@ -101,12 +101,6 @@ const IAntennaModel& NtnStochasticChannelModel::getAntenna(IRadioEndpoint *radio
     return *antenna;
 }
 
-double NtnStochasticChannelModel::getGroundDisplacement(const RadioLink& link, bool groundIsTransmitter, const Coord& positionA, const Coord& positionB)
-{
-    long groundEnd = groundIsTransmitter ? link.txEnd() : link.rxEnd();
-    return getGroundPosition(link, groundIsTransmitter).distance(groundEnd == link.stateKey().a ? positionA : positionB);
-}
-
 bool NtnStochasticChannelModel::resolveLosState(const RadioLink& link, const HopGeometry& geometry, DeploymentScenario scenario)
 {
     if (scenario == NTN_OPEN)
@@ -114,14 +108,14 @@ bool NtnStochasticChannelModel::resolveLosState(const RadioLink& link, const Hop
     if (!dynamicLos_)
         return fixedLos_;
 
-    auto [it, inserted] = losMap().emplace(link.stateKey(), ChannelState::LosSample());
-    ChannelState::LosSample& sample = it->second;
-    if (inserted || getGroundDisplacement(link, geometry.groundIsTransmitter, sample.positionA, sample.positionB) > correlationDistance_) {
-        sample.positionA = link.positionA();
-        sample.positionB = link.positionB();
-        sample.los = uniform(0.0, 1.0) <= NtnPropagation::computeLosProbability(scenario, geometry.elevation);
-    }
-    return sample.los;
+    // TR 38.901, 7.6.3.3: the state is LOS if a random variable of the link is less than the LOS probability.
+    // The variable belongs to the place of the ground end, the probability follows the elevation
+    const Coord& groundPosition = getGroundPosition(link, geometry.groundIsTransmitter);
+    auto [it, inserted] = ntnRadioMedium_->getLosDeviates().try_emplace(link.stateKey());
+    NtnRadioMedium::LinkDeviate& deviate = it->second;
+    if (inserted || deviate.groundPosition.distance(groundPosition) > correlationDistance_)
+        deviate = { groundPosition, uniform(0.0, 1.0) };
+    return deviate.value <= NtnPropagation::computeLosProbability(scenario, geometry.elevation);
 }
 
 double NtnStochasticChannelModel::resolveShadowing(const RadioLink& link, const HopGeometry& geometry, DeploymentScenario scenario, bool los)
@@ -129,19 +123,19 @@ double NtnStochasticChannelModel::resolveShadowing(const RadioLink& link, const 
     if (!shadowing_ || scenario == NTN_OPEN)
         return 0.0;
 
-    double stdDev = propagation_.getShadowingStdDev(scenario, geometry.elevation, los);
-    auto it = shadowingMap().find(link.stateKey());
-    if (it == shadowingMap().end())
-        it = shadowingMap().emplace(link.stateKey(), ShadowingSample{simTime(), link.positionA(), link.positionB(), normal(0.0, stdDev)}).first;
-    else {
-        double space = getGroundDisplacement(link, geometry.groundIsTransmitter, it->second.positionA, it->second.positionB);
-        if (space > correlationDistance_) {
-            double a = std::exp(-0.5 * (space / correlationDistance_));
-            double shadowing = a * it->second.value + std::sqrt(1 - a * a) * normal(0.0, stdDev);
-            it->second = ShadowingSample{simTime(), link.positionA(), link.positionB(), shadowing};
-        }
+    // As for the LOS state, the random variable belongs to the place of the ground end. The standard deviation
+    // follows the elevation and the LOS state
+    const Coord& groundPosition = getGroundPosition(link, geometry.groundIsTransmitter);
+    auto [it, inserted] = ntnRadioMedium_->getShadowingDeviates().try_emplace(link.stateKey());
+    NtnRadioMedium::LinkDeviate& deviate = it->second;
+    double space = inserted ? 0.0 : deviate.groundPosition.distance(groundPosition);
+    if (inserted)
+        deviate = { groundPosition, normal(0.0, 1.0) };
+    else if (space > correlationDistance_) {
+        double a = std::exp(-0.5 * (space / correlationDistance_));
+        deviate = { groundPosition, a * deviate.value + std::sqrt(1 - a * a) * normal(0.0, 1.0) };
     }
-    return it->second.value;
+    return deviate.value * propagation_.getShadowingStdDev(scenario, geometry.elevation, los);
 }
 
 double NtnStochasticChannelModel::getResourceBlockBandwidth() const

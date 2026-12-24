@@ -76,10 +76,9 @@ class NtnStochasticChannelModel : public StochasticChannelModel
     DeploymentScenario getScenario(const RadioLink& link) const;
     static const IAntennaModel& getAntenna(IRadioEndpoint *radio);
 
-    // The state of a link depends on how far its ground end has moved, not on the satellite, which
-    // moves by kilometers from one frame to the next
+    // The random variables of a link are drawn again when its ground end has moved, not when the satellite
+    // has, which moves by kilometers from one frame to the next
     static const Coord& getGroundPosition(const RadioLink& link, bool groundIsTransmitter) { return groundIsTransmitter ? link.txCoord : link.rxCoord; }
-    static double getGroundDisplacement(const RadioLink& link, bool groundIsTransmitter, const Coord& positionA, const Coord& positionB);
 
     virtual bool resolveLosState(const RadioLink& link, const HopGeometry& geometry, DeploymentScenario scenario);
     virtual double resolveShadowing(const RadioLink& link, const HopGeometry& geometry, DeploymentScenario scenario, bool los);
