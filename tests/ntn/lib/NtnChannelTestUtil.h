@@ -27,7 +27,7 @@ class StubNtnRadio : public unittest::StubEndpoint, public INtnRadioEndpoint
     {
         nodeId = id;
         coord = position;
-        txPower = antenna->getTxPower();
+        txPower = antenna->getTxPower(180e3); // with numerology 0
         medium->addRadio(id, this);
     }
     ~StubNtnRadio() { medium_->removeRadio(this); }

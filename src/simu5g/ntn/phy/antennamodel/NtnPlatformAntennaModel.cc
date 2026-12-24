@@ -9,7 +9,7 @@ Define_Module(NtnPlatformAntennaModel);
 
 void NtnPlatformAntennaModel::initialize()
 {
-    txPower_ = par("txPower");
+    txPowerDensity_ = par("txPowerDensity");
     txEfficiency_ = par("txEfficiency");
     rxEfficiency_ = par("rxEfficiency");
     txDiameter_ = par("txDiameter");
@@ -23,6 +23,13 @@ void NtnPlatformAntennaModel::initialize()
     offNadirAngle_ = par("offNadirAngle");
     boresightAzimuth_ = par("boresightAzimuth");
     antennaPolarization_ = antennaPolarizationFromString(par("antennaPolarization").stringValue());
+}
+
+double NtnPlatformAntennaModel::getTxPower(double bandwidth) const
+{
+    if (bandwidth <= 0.0)
+        throw omnetpp::cRuntimeError("NtnPlatformAntennaModel::getTxPower - bandwidth must be positive");
+    return txPowerDensity_ + inet::math::fraction2dB(bandwidth / 1e6);
 }
 
 double NtnPlatformAntennaModel::computeGain(double angle, double frequency, double diameter, double efficiency) const

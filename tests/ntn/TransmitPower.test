@@ -1,0 +1,166 @@
+%description:
+The transmit power of every node of the satellite paths, as the channel model gets it for each hop.
+
+Three cells, each with a gateway and a satellite of one of the types (GEO, LEO at 600 km, LEO at 1200 km), and
+four UEs: one with the default isotropic antenna in each cell, and one with the VSAT antenna in the GEO cell.
+
+Checked, with numerologies 0 and 2:
+- a satellite transmits with the EIRP density of TR 38.821, table 6.1.1.1-1, less the gain of its antenna, over the
+  width of a resource block: S band on the service link, Ka band on the feeder link;
+- the power of the gateway is that of its antenna, and that of the UEs the ueTxPower of their PHY, whatever the
+  antenna and the numerology are.
+
+%includes:
+#include <cmath>
+#include <map>
+#include <set>
+#include "simu5g/ntn/binder/NtnBinder.h"
+#include "simu5g/ntn/mobility/georeference/GeographicReferenceSystem.h"
+#include "simu5g/ntn/phy/channelmodel/NtnStochasticChannelModel.h"
+#include "simu5g/ntn/phy/medium/NtnRadioMedium.h"
+#include "NtnChecker.h"
+
+%global:
+using namespace simu5g;
+
+// The powers a transmitter was evaluated with, by its id and by whether the link is the feeder link
+std::map<std::pair<int, bool>, std::set<double>> powers;
+
+class ProbeChannelModel : public NtnStochasticChannelModel
+{
+  public:
+    void initialize(int stage) override
+    {
+        if (stage == inet::INITSTAGE_LOCAL)
+            powers.clear(); // of the previous run
+        NtnStochasticChannelModel::initialize(stage);
+    }
+
+    std::vector<double> getRSRP(const RadioLink& link, double txPower) override
+    {
+        powers[{ num(link.txId), feederLink_ }].insert(txPower);
+        return NtnStochasticChannelModel::getRSRP(link, txPower);
+    }
+};
+Define_Module(ProbeChannelModel);
+
+%file: harness.ned
+import inet.node.ethernet.Eth10G;
+import simu5g.ntn.nodes.GeoSatellite;
+import simu5g.ntn.nodes.Leo1200Satellite;
+import simu5g.ntn.nodes.Leo600Satellite;
+import simu5g.ntn.nodes.NtnGNodeB;
+import simu5g.ntn.nodes.NtnGateway;
+import simu5g.ntn.phy.channelmodel.NtnStochasticChannelModel;
+import simu5g.simulations.nr.ntn_smoke.NtnBase;
+
+simple ProbeChannelModel extends NtnStochasticChannelModel
+{
+    @class(ProbeChannelModel);
+}
+
+network Harness extends NtnBase
+{
+    submodules:
+        geo: GeoSatellite;
+        gnb2: NtnGNodeB;
+        ntnGateway2: NtnGateway;
+        leo600: Leo600Satellite;
+        gnb3: NtnGNodeB;
+        ntnGateway3: NtnGateway;
+        leo1200: Leo1200Satellite;
+        test: Test;
+    connections:
+        iUpf.pppg++ <--> Eth10G <--> gnb2.ppp;
+        iUpf.pppg++ <--> Eth10G <--> gnb3.ppp;
+        gnb2.ntn <--> ntnGateway2.gnbLink;
+        gnb3.ntn <--> ntnGateway3.gnbLink;
+}
+
+%inifile: omnetpp.ini
+[Config TransmitPower]
+extends = GeoSatMultiUe
+network = Harness
+sim-time-limit = 2s
+cmdenv-express-mode = false
+cmdenv-log-prefix = ""
+**.cmdenv-log-level = off
+**.vector-recording = false
+*.binder.printTrafficGeneratorConfig = false
+
+*.carrierAggregation.componentCarrier[0].numerologyIndex = ${numerology = 0, 2}
+*.radioMedium.ntnChannelModelType = "ProbeChannelModel"
+*.ue[3].cellularNic.ntnAntennaModelType = "VSATAntennaModel"
+
+*.numUe = 4
+*.ue[3].nrServingNodeId = 1
+*.ue[*].nrServingNodeId = 1 + index # in the order of the cells
+*.gnb.macNodeId = 1
+*.gnb2.macNodeId = 2
+*.gnb3.macNodeId = 3
+*.ntnGateway.macNodeId = 30720
+*.ntnGateway2.macNodeId = 30721
+*.ntnGateway3.macNodeId = 30722
+*.geo.macNodeId = 31744
+*.leo600.macNodeId = 31745
+*.leo1200.macNodeId = 31746
+*.gnb2.ntnGatewayId = 30721
+*.gnb2.satelliteId = 31745
+*.gnb3.ntnGatewayId = 30722
+*.gnb3.satelliteId = 31746
+# both on the same orbit: what counts here is the type of the satellite, not its altitude
+*.leo*.mobility.satelliteName = "leo"
+*.leo*.mobility.tleLine1 = "1 51472U 22010S   22053.00000000  .00000000  00000+0  00000-0 0  9995"
+*.leo*.mobility.tleLine2 = "2 51472  70.0000 000.0000 0000000  00.0000 000.0000 15.73209361  2401"
+*.leo*.mobility.wallClockSimStartTimeUtc = "2022-02-22-13-55-40"
+*.geo.mobility.initialLatitude = 0deg
+*.geo.mobility.initialLongitude = 25deg
+*.geo.mobility.initialAltitude = 35786km
+
+include ../../../../simulations/nr/ntn_smoke/omnetpp.ini
+
+%extraargs: -c TransmitPower
+
+%no-default-inifile: 1
+
+%activity:
+ntntest::Checker c;
+wait(1.5);
+
+cModule *network = getSimulation()->getSystemModule();
+int numerology = network->getModuleByPath("carrierAggregation.componentCarrier[0]")->par("numerologyIndex");
+double resourceBlock = 10 * std::log10(0.18 * (1 << numerology)); // its width, in dB over 1 MHz
+
+struct Case { const char *what; int nodeId; bool feederLink; double power; };
+const std::vector<Case> cases = {
+    // EIRP density in dBW/MHz + 30 - antenna gain
+    { "GEO, service link", 31744, false, 59 + 30 - 51 + resourceBlock },
+    { "GEO, feeder link", 31744, true, 40 + 30 - 58.5 + resourceBlock },
+    { "LEO 600, service link", 31745, false, 34 + 30 - 30 + resourceBlock },
+    { "LEO 600, feeder link", 31745, true, 4 + 30 - 38.5 + resourceBlock },
+    { "LEO 1200, service link", 31746, false, 40 + 30 - 30 + resourceBlock },
+    { "LEO 1200, feeder link", 31746, true, 10 + 30 - 38.5 + resourceBlock },
+    { "gateway of the GEO", 30720, true, 64.022 },
+    { "gateway of the LEO 600", 30721, true, 64.022 },
+    { "gateway of the LEO 1200", 30722, true, 64.022 },
+    { "UE of the GEO cell", 2049, false, 26 },
+    { "UE of the LEO 600 cell", 2050, false, 26 },
+    { "UE of the LEO 1200 cell", 2051, false, 26 },
+    { "UE with the VSAT antenna", 2052, false, 26 },
+};
+for (const Case& test : cases) {
+    const std::set<double>& used = powers[{ test.nodeId, test.feederLink }];
+    c.near(std::string(test.what) + ": evaluated", !used.empty(), 1, 0);
+    for (double power : used)
+        c.near(std::string(test.what) + ": power, numerology " + std::to_string(numerology), power, test.power, 1e-3);
+}
+c.near("transmitters", powers.size(), cases.size(), 0);
+c.summary();
+endSimulation();
+
+%contains: stdout
+ failures=0
+
+%not-contains: stdout
+FAILED:
+

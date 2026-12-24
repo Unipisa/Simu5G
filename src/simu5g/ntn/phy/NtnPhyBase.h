@@ -62,7 +62,7 @@ class NtnPhyBase : public PhyBase, public INtnRadioEndpoint
     MacCellId getCellId() const override { return NODEID_NONE; }
 
   public:
-    double getTxPwr(Direction dir = UNKNOWN_DIRECTION) override { return antennaModel_->getTxPower(); }
+    double getTxPwr(Direction dir = UNKNOWN_DIRECTION) override;
 
     const IAntennaModel *getNtnAntennaModel() const override { return antennaModel_; }
     bool isFeederLinkRadio() const override { return feederLink_; }

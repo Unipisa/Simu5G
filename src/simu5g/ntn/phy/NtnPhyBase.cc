@@ -119,11 +119,19 @@ void NtnPhyBase::evaluateHop(NtnAirFrame *frame)
         frame->setEndToEndSinrVector(channelModel->getReceptionSinr(this, frame, &info));
 }
 
+double NtnPhyBase::getTxPwr(Direction dir)
+{
+    throw cRuntimeError("The transmit power of node %hu depends on the carrier: see NtnStochasticChannelModel::getRelayTxPower()", num(nodeId_));
+}
+
 void NtnPhyBase::handleUpperMessage(cMessage *msg)
 {
     auto *frame = check_and_cast<NtnAirFrame *>(msg);
     UserControlInfo info(frame->getAdditionalInfo());
-    info.setTxPower(antennaModel_->getTxPower());
+    NtnStochasticChannelModel *channelModel = ntnRadioMedium_->getNtnChannelModel(info.getCarrierFrequency(), feederLink_);
+    if (channelModel == nullptr)
+        throw cRuntimeError("Cannot relay %s: there is no channel model for the carrier at %g GHz", frame->getName(), info.getCarrierFrequency().get());
+    info.setTxPower(channelModel->getRelayTxPower(this));
     frame->setAdditionalInfo(info);
     frame->setRadioTransmitterId(nodeId_);
 

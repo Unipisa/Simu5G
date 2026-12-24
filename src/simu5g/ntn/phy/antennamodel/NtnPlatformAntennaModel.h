@@ -12,6 +12,7 @@ class NtnPlatformAntennaModel : public omnetpp::cSimpleModule, public IAntennaMo
 
   protected:
 
+    double txPowerDensity_;    // in dBm per MHz
     double txEfficiency_;
     double rxEfficiency_;
     double txDiameter_;        // in m
@@ -23,6 +24,8 @@ class NtnPlatformAntennaModel : public omnetpp::cSimpleModule, public IAntennaMo
     double computeGain(double angle, double frequency, double diameter, double efficiency) const;
 
   public:
+
+    virtual double getTxPower(double bandwidth) const override;
 
     // returns the transmitting antenna gain (in dBi)
     virtual double computeTxGain(double angle = -1.0, double frequency = -1.0) const override { return computeGain(angle, frequency, txDiameter_, txEfficiency_); }

@@ -107,6 +107,9 @@ class NtnStochasticChannelModel : public StochasticChannelModel
 
     bool isFeederLink() const { return feederLink_; }
 
+    /** The power, per resource block, with which a gateway or a satellite transmits on the link. That of a UE is not of its antenna. */
+    double getRelayTxPower(IRadioEndpoint *relay) const;
+
     /** The attenuation of one hop. */
     double getAttenuation(const RadioLink& link) override;
 

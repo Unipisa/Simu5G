@@ -26,8 +26,9 @@ import simu5g.stack.phy.channelmodel.StochasticChannelModel;
 // parameter), one of NTN_OPEN, NTN_RURAL, NTN_SUBURBAN, NTN_URBAN and
 // NTN_DENSE_URBAN. In NTN_OPEN there are no obstacles: the link is always in
 // line of sight, without shadowing, fading and building penetration.
-// Transmit power, gains, losses and noise figure are those of the antenna
-// models of the two radios.
+// Gains, losses and noise figure are those of the antenna models of the two
+// radios, and so is the transmit power of gateways and satellites. A UE
+// transmits with the ueTxPower of its PHY. All powers are per resource block.
 //
 // Line of sight, shadowing and fading belong to a pair of nodes, and are drawn
 // again when its ground end has moved, whatever the satellite does.

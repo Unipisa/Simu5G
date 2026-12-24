@@ -1,13 +1,15 @@
 %description:
-Gains of the satellite, gateway and VSAT antennas with their default parameters.
+Gains and powers of the satellite, gateway and VSAT antennas with their default parameters.
 
 On boresight they must give the values these parameters were derived from: the satellite antenna gains
-of TR 38.821 tables 6.1.1.1-1 and 6.1.1.1-2, the VSAT gains of table 6.1.1.1-3, and the EIRP of 90 dBW
+and EIRP densities of TR 38.821, table 6.1.1.1-1, the VSAT gains of table 6.1.1.1-3, and the EIRP of 90 dBW
 of the gateway. Off boresight the pattern is that of a circular aperture, 4 |J1(x)/x|^2: 3 dB down at
 x = 1.6163.
 
 %includes:
 #include <cmath>
+#include <map>
+#include <vector>
 #include "simu5g/ntn/phy/antennamodel/IAntennaModel.h"
 #include "NtnChecker.h"
 
@@ -23,6 +25,7 @@ network Harness
         geoS: GeoNtnPlatformAntennaModel { frequencyBand = "S"; }
         geoKa: GeoNtnPlatformAntennaModel { frequencyBand = "KA"; }
         leo1200S: Leo1200NtnPlatformAntennaModel { frequencyBand = "S"; }
+        leo1200Ka: Leo1200NtnPlatformAntennaModel { frequencyBand = "KA"; }
         leo600S: Leo600NtnPlatformAntennaModel { frequencyBand = "S"; }
         leo600Ka: Leo600NtnPlatformAntennaModel { frequencyBand = "KA"; }
         gateway: GatewayAntennaModel;
@@ -52,8 +55,24 @@ c.near("LEO 1200 S tx", antenna("leo1200S")->computeTxGain(0, 2e9), 30, 0.05);
 c.near("LEO 600 S tx", antenna("leo600S")->computeTxGain(0, 2e9), 30, 0.05);
 c.near("LEO 600 Ka tx", antenna("leo600Ka")->computeTxGain(0, 20e9), 38.5, 0.05);
 c.near("LEO 600 Ka rx", antenna("leo600Ka")->computeRxGain(0, 30e9), 38.5, 0.05);
+c.near("LEO 1200 Ka tx", antenna("leo1200Ka")->computeTxGain(0, 20e9), 38.5, 0.05);
+
+// EIRP density in dBW/MHz, then the EIRP of a resource block: 180 kHz with numerology 0 and 1440 kHz with 3
+struct Eirp { const char *name; double frequency, density; };
+for (const Eirp& e : std::vector<Eirp>{ { "geoS", 2e9, 59 }, { "leo1200S", 2e9, 40 }, { "leo600S", 2e9, 34 }, { "geoKa", 20e9, 40 }, { "leo1200Ka", 20e9, 10 }, { "leo600Ka", 20e9, 4 } }) {
+    auto eirp = [&] (double bandwidth) { return antenna(e.name)->getTxPower(bandwidth) + antenna(e.name)->computeTxGain(0, e.frequency) - 30; };
+    c.near(std::string(e.name) + " EIRP of 1 MHz, dBW", eirp(1e6), e.density, 0.05);
+    c.near(std::string(e.name) + " EIRP of 180 kHz, dBW", eirp(180e3), e.density - 7.447, 0.05);
+    c.near(std::string(e.name) + " EIRP of 1440 kHz, dBW", eirp(1440e3), e.density + 1.584, 0.05);
+}
+// the powers of the nodes on the ground are of a resource block already
+for (auto& [name, power] : std::map<std::string, double>{ { "gateway", 64.022 }, { "vsat", 33 }, { "isotropic", 23 } })
+    for (double bandwidth : { 180e3, 1440e3 })
+        c.near(name + " power, dBm", antenna(name.c_str())->getTxPower(bandwidth), power, 1e-9);
+c.near("bandwidth of zero", throws([&] { antenna("geoS")->getTxPower(0); }), 1, 0);
+
 IAntennaModel *gateway = antenna("gateway"), *vsat = antenna("vsat");
-c.near("gateway EIRP, dBm", gateway->getTxPower() - gateway->getTxFeederLoss() + gateway->computeTxGain(0, 27e9), 120, 0.05);
+c.near("gateway EIRP, dBm", gateway->getTxPower(180e3) - gateway->getTxFeederLoss() + gateway->computeTxGain(0, 27e9), 120, 0.05);
 c.near("VSAT tx", vsat->computeTxGain(0, 30e9), 43.2, 0.15);
 c.near("VSAT rx", vsat->computeRxGain(0, 20e9), 39.7, 0.15);
 c.near("isotropic", antenna("isotropic")->computeTxGain(30, 2e9), 0, 0);
@@ -67,4 +86,4 @@ c.near("noise of 1 MHz at 290 K, dBm", vsat->getThermalNoise(1e6), -113.975, 1e-
 c.summary();
 
 %contains: stdout
-checks=16 failures=0
+checks=42 failures=0

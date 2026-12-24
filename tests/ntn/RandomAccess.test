@@ -13,6 +13,7 @@ Checked:
 - a grant after Msg3 ends the random access.
 
 %includes:
+#include <algorithm>
 #include <cstring>
 #include <vector>
 #include "simu5g/common/LteControlInfoTags_m.h"
@@ -207,7 +208,9 @@ if (failure == "none")
 if (failure == "noResponse") {
     for (int i = 0; i < 2; i++)
         c.near("a response window between the preambles", ms(ue->preambles[i + 1] - ue->preambles[i]), cell + 40 + 1.5, 1.5);
-    expect("the third preamble succeeds", ue->resolutions[0] > ue->preambles[2] && ue->resolutions[0] < ue->preambles[2] + 1.5);
+    // Msg3 can be lost on the channel: each retransmission takes one more round trip
+    int retransmissions = std::count_if(ue->msg3Times.begin(), ue->msg3Times.end(), [&] (simtime_t t) { return t < ue->resolutions[0]; }) - 1;
+    expect("the third preamble succeeds", ue->resolutions[0] > ue->preambles[2] && ue->resolutions[0] < ue->preambles[2] + 1.5 + retransmissions * cell / 1000);
 }
 if (failure == "collision") {
     for (int i = 0; i < 2; i++)

@@ -45,7 +45,7 @@ inline AntennaPointingMode antennaPointingModeFromString(const char *pointingMod
 class IAntennaModel
 {
   protected:
-    double txPower_;           // in dBm
+    double txPower_ = NAN;     // in dBm, of a resource block
     double txFeederLoss_;      // in dB
     double rxFeederLoss_;      // in dB
     double rxLumpedLoss_;      // in dB
@@ -57,8 +57,8 @@ class IAntennaModel
 
   public:
 
-    // return the tx power (in dBm)
-    virtual double getTxPower() const { return txPower_; }
+    // return the tx power (in dBm) of a resource block with the specified bandwidth (in Hz)
+    virtual double getTxPower(double bandwidth) const { return txPower_; }
 
     // return the tx feeder loss (in dB)
     virtual double getTxFeederLoss() const { return txFeederLoss_; }

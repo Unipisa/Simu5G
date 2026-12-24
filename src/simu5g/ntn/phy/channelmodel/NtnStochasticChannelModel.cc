@@ -149,6 +149,11 @@ double NtnStochasticChannelModel::getResourceBlockBandwidth() const
     return 12.0 * 15000.0 * (1u << getNumerologyIndex());
 }
 
+double NtnStochasticChannelModel::getRelayTxPower(IRadioEndpoint *relay) const
+{
+    return getAntenna(relay).getTxPower(getResourceBlockBandwidth());
+}
+
 std::vector<double> NtnStochasticChannelModel::getBandCenterFrequencies() const
 {
     double bandWidth = getResourceBlockBandwidth();
@@ -382,17 +387,17 @@ NtnStochasticChannelModel::WhatIfPath NtnStochasticChannelModel::evaluateWhatIf(
     UserControlInfo info = whatIfControlInfo(transmission);
     if (dir == DL) {
         RadioLink firstHop = feederModel->whatIfHop(transmission, gateway, satelliteOnFeeder);
-        path.firstHopSinr = feederModel->getSINR(firstHop, &info, feederModel->getRSRP(firstHop, gateway->getTxPwr(DL)));
+        path.firstHopSinr = feederModel->getSINR(firstHop, &info, feederModel->getRSRP(firstHop, feederModel->getRelayTxPower(gateway)));
         path.secondHopModel = serviceModel;
         path.secondHop = serviceModel->whatIfHop(transmission, satelliteOnService, receiver);
-        path.secondHopTxPower = satelliteOnService->getTxPwr(DL);
+        path.secondHopTxPower = serviceModel->getRelayTxPower(satelliteOnService);
     }
     else {
         RadioLink firstHop = serviceModel->whatIfHop(transmission, transmission.transmitter, satelliteOnService);
         path.firstHopSinr = serviceModel->getSINR(firstHop, &info, serviceModel->getRSRP(firstHop, transmission.txPower));
         path.secondHopModel = feederModel;
         path.secondHop = feederModel->whatIfHop(transmission, satelliteOnFeeder, gateway);
-        path.secondHopTxPower = satelliteOnFeeder->getTxPwr(UL);
+        path.secondHopTxPower = feederModel->getRelayTxPower(satelliteOnFeeder);
     }
     return path;
 }

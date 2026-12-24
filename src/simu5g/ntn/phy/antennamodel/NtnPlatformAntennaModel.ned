@@ -3,11 +3,17 @@ package simu5g.ntn.phy.antennamodel;
 //
 // Model for NTN platform antennas (Satellites and HAPS).
 //
+// TR 38.821 gives the EIRP of a satellite per MHz, so txPowerDensity is the
+// power per MHz too: that EIRP less the maximum gain of the antenna. The power
+// of a resource block follows from its width, which depends on the numerology.
+// The antennas of the nodes on the ground have a txPower instead, which is that
+// of a resource block, whatever its width.
+//
 moduleinterface NtnPlatformAntennaModel extends IAntennaModel
 {
     @display("i=device/antennatower");
     string frequencyBand @enum(S,KA);
-    double txPower @unit(dBm);
+    double txPowerDensity @unit(dBmWpMHz);
     double txEfficiency;
     double rxEfficiency;
     double txDiameter;
@@ -28,7 +34,7 @@ simple GeoNtnPlatformAntennaModel like NtnPlatformAntennaModel
     @display("i=device/antennatower");
     @class(NtnPlatformAntennaModel);
     string frequencyBand @enum(S,KA);
-    double txPower @unit(dBm) = default(frequencyBand == "S" ? 38dBm : 11.5dBm);
+    double txPowerDensity @unit(dBmWpMHz) = default(frequencyBand == "S" ? 38dBmWpMHz : 11.5dBmWpMHz);
     double txEfficiency = default(frequencyBand == "S" ? 0.592156 : 0.644676);
     double rxEfficiency = default(frequencyBand == "S" ? 0.592156 : 0.645968);
     double txDiameter @unit(m) = default(frequencyBand == "S" ? 22m : 5m);
@@ -52,7 +58,7 @@ simple Leo1200NtnPlatformAntennaModel like NtnPlatformAntennaModel
     @display("i=device/antennatower");
     @class(NtnPlatformAntennaModel);
     string frequencyBand @enum(S,KA);
-    double txPower @unit(dBm) = default(frequencyBand == "S" ? 40dBm : 1.5dBm);
+    double txPowerDensity @unit(dBmWpMHz) = default(frequencyBand == "S" ? 40dBmWpMHz : 1.5dBmWpMHz);
     double txEfficiency = default(frequencyBand == "S" ? 0.569143 : 0.644676);
     double rxEfficiency = default(frequencyBand == "S" ? 0.569143 : 0.657766);
     double txDiameter @unit(m) = default(frequencyBand == "S" ? 2m : 0.5m);
@@ -76,7 +82,7 @@ simple Leo600NtnPlatformAntennaModel like NtnPlatformAntennaModel
     @display("i=device/antennatower");
     @class(NtnPlatformAntennaModel);
     string frequencyBand @enum(S,KA);
-    double txPower @unit(dBm) = default(frequencyBand == "S" ? 34dBm : -4.5dBm);
+    double txPowerDensity @unit(dBmWpMHz) = default(frequencyBand == "S" ? 34dBmWpMHz : -4.5dBmWpMHz);
     double txEfficiency = default(frequencyBand == "S" ? 0.569143 : 0.644676);
     double rxEfficiency = default(frequencyBand == "S" ? 0.569143 : 0.657766);
     double txDiameter @unit(m) = default(frequencyBand == "S" ? 2m : 0.5m);
