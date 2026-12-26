@@ -61,7 +61,6 @@ Define_InitStage_Dependency(SIMU5G_SERVICE_PLATFORM_SETUP, SIMU5G_AMC_ATTACHUSER
 // NOTE: The following dependencies are SOLELY for demonstrating that above Simu5G
 // stages DO NOT DEPEND on inet's stages. These dependencies can be removed at any time.
 
-Define_InitStage_Dependency(PHYSICAL_ENVIRONMENT, SIMU5G_AMC_ATTACHUSER);
 Define_InitStage_Dependency(POWER, SIMU5G_AMC_ATTACHUSER);
 Define_InitStage_Dependency(CLOCK, SIMU5G_AMC_ATTACHUSER);
 Define_InitStage_Dependency(NETWORK_INTERFACE_CONFIGURATION, SIMU5G_AMC_ATTACHUSER);
